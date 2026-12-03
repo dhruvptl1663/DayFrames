@@ -1,0 +1,19 @@
+{
+  "name": "Dayline Local MCP Bridge",
+  "id": "dayline-local-mcp-bridge",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma", "figjam"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": [
+      "none"
+    ],
+    "devAllowedDomains": [
+      "http://localhost:3055",
+      "ws://localhost:3055"
+    ],
+    "reasoning": "Connects locally over WebSocket to the Dayline Local MCP server running on localhost:3055."
+  }
+}

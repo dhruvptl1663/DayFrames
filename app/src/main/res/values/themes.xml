@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.DayFrames" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/dayframes_canvas</item>
+        <item name="android:colorAccent">@color/dayframes_accent</item>
+        <item name="android:statusBarColor">@color/home_background</item>
+        <item name="android:navigationBarColor">@color/dayframes_canvas</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

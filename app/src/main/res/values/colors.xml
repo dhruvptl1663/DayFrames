@@ -1,0 +1,12 @@
+<resources>
+    <color name="dayframes_canvas">#070709</color>
+    <color name="dayframes_accent">#F5C16C</color>
+    <color name="home_background">#070709</color>
+    <color name="dayline_bg_raised">#141416</color>
+    <color name="dayline_bg_card">#1C1C1F</color>
+    <color name="dayline_bg_control">#2C2C30</color>
+    <color name="dayline_text_primary">#FFFFFF</color>
+    <color name="dayline_text_secondary">#A1A1A6</color>
+    <color name="dayline_text_tertiary">#8E8E93</color>
+    <color name="dayline_status_danger">#FF453A</color>
+</resources>

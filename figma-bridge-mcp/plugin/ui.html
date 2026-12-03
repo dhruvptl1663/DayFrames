@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Dayline Local MCP Bridge</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070709;
+      --raised: #141416;
+      --border: rgba(255, 255, 255, 0.10);
+      --text: #ffffff;
+      --muted: #a1a1a6;
+      --amber: #f5c16c;
+      --danger: #ff453a;
+      --ok: #30d158;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+      font-size: 12px;
+    }
+    .card {
+      background: var(--raised);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--amber);
+    }
+    .dot.connected { background: var(--ok); }
+    .dot.error { background: var(--danger); }
+    .meta {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    label {
+      color: var(--muted);
+      font-size: 11px;
+    }
+    input {
+      width: 78px;
+      background: #1c1c1f;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--text);
+      padding: 5px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    button {
+      background: #ffffff;
+      color: #070709;
+      border: none;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:active { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="row">
+      <div class="status">
+        <span id="dot" class="dot"></span>
+        <span id="statusText">Connecting...</span>
+      </div>
+      <span id="counter" class="meta">0 reqs</span>
+    </div>
+
+    <div id="detail" class="meta">Waiting for local MCP server on ws://localhost:3055</div>
+
+    <div class="row">
+      <div class="row">
+        <label for="port">Port</label>
+        <input id="port" type="number" value="3055" min="1024" max="65535" />
+      </div>
+      <button id="reconnect" type="button">Reconnect</button>
+    </div>
+  </div>
+
+  <script>
+    const dot = document.getElementById("dot");
+    const statusText = document.getElementById("statusText");
+    const detail = document.getElementById("detail");
+    const counter = document.getElementById("counter");
+    const portInput = document.getElementById("port");
+    const reconnectBtn = document.getElementById("reconnect");
+
+    let ws = null;
+    let reconnectTimer = null;
+    let reqCount = 0;
+
+    function setState(kind, title, subtitle) {
+      dot.className = "dot" + (kind ? " " + kind : "");
+      statusText.textContent = title;
+      if (subtitle !== undefined) {
+        detail.textContent = subtitle;
+      }
+    }
+
+    function connect() {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (ws) {
+        try { ws.close(); } catch (_) {}
+        ws = null;
+      }
+
+      const port = parseInt(portInput.value, 10) || 3055;
+      const url = `ws://localhost:${port}`;
+      setState("", "Connecting...", `Dialing ${url}`);
+
+      try {
+        ws = new WebSocket(url);
+      } catch (err) {
+        setState("error", "Socket error", String(err));
+        scheduleReconnect();
+        return;
+      }
+
+      ws.onopen = () => {
+        setState("connected", "Connected", `Bridged to ${url}`);
+        parent.postMessage({ pluginMessage: { type: "bridge-connected" } }, "*");
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          reqCount += 1;
+          counter.textContent = `${reqCount} req${reqCount === 1 ? "" : "s"}`;
+          detail.textContent = `Last: ${msg.method || "request"}`;
+          parent.postMessage({
+            pluginMessage: {
+              type: "rpc-request",
+              id: msg.id,
+              method: msg.method,
+              params: msg.params || {}
+            }
+          }, "*");
+        } catch (err) {
+          detail.textContent = `Parse error: ${err}`;
+        }
+      };
+
+      ws.onerror = () => {
+        setState("error", "Waiting for MCP", `No server listening on ${url}`);
+      };
+
+      ws.onclose = () => {
+        setState("", "Disconnected", `Retrying ${url} in 2s...`);
+        scheduleReconnect();
+      };
+    }
+
+    function scheduleReconnect() {
+      if (!reconnectTimer) {
+        reconnectTimer = setTimeout(connect, 2000);
+      }
+    }
+
+    window.onmessage = (event) => {
+      const msg = event.data && event.data.pluginMessage;
+      if (!msg || msg.type !== "rpc-response") return;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          id: msg.id,
+          result: msg.result,
+          error: msg.error
+        }));
+      }
+    };
+
+    reconnectBtn.addEventListener("click", connect);
+    connect();
+  </script>
+</body>
+</html>

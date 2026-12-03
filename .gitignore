@@ -1,0 +1,31 @@
+# Built & Gradle artifacts
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+bin/
+gen/
+out/
+build/
+app/build/
+.gradle/
+.kotlin/
+
+# Local config & IDE
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Heap dumps & scratch/generated outputs
+*.hprof
+generated_images/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.log

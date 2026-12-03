@@ -1,0 +1,202 @@
+package com.example.dayframes.ui.home
+
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.example.dayframes.R
+import com.example.dayframes.ui.components.topInnerHighlight
+import com.example.dayframes.ui.theme.DayFramesTheme
+
+internal enum class JournalTab(val label: Int, @DrawableRes val icon: Int) {
+    Home(R.string.nav_home, R.drawable.ic_dl_house),
+    Board(R.string.photo_board, R.drawable.ic_dl_memories),
+    Profile(R.string.profile, R.drawable.ic_dl_person),
+    // Kept so Android can deserialize tabs saved by earlier versions.
+    Timeline(R.string.nav_timeline, R.drawable.ic_dl_memories),
+    Calendar(R.string.nav_calendar, R.drawable.ic_dl_calendar),
+}
+
+@Composable
+internal fun JournalNavigation(
+    active: JournalTab,
+    onSelect: (JournalTab) -> Unit,
+    canAdd: Boolean,
+    onAdd: () -> Unit,
+    addLabel: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = DayFramesTheme.colors
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+            )
+            .padding(horizontal = DayFramesTheme.spacing.space20)
+            .padding(bottom = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = colors.bgRaised.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, colors.strokeHairline),
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .topInnerHighlight(colors.glassInnerHighlight)
+                    .padding(horizontal = DayFramesTheme.spacing.space16)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NavTabItem(
+                    tab = JournalTab.Home,
+                    selected = active == JournalTab.Home,
+                    onClick = { onSelect(JournalTab.Home) },
+                )
+                NavTabItem(
+                    tab = JournalTab.Calendar,
+                    selected = active == JournalTab.Calendar,
+                    onClick = { onSelect(JournalTab.Calendar) },
+                )
+
+                val fabInteraction = remember { MutableInteractionSource() }
+                val fabScale = rememberPressScale(fabInteraction, pressedScale = 0.90f, enabled = canAdd)
+                val fabAlpha = if (canAdd) 1f else 0.45f
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .graphicsLayer {
+                            scaleX = fabScale
+                            scaleY = fabScale
+                            alpha = fabAlpha
+                        }
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Black,
+                            spotColor = Color.Black,
+                        )
+                        .clip(CircleShape)
+                        .background(colors.bgInverse)
+                        .clickable(
+                            interactionSource = fabInteraction,
+                            indication = ripple(bounded = true, color = colors.textOnLight),
+                            enabled = canAdd,
+                            role = Role.Button,
+                            onClickLabel = addLabel,
+                            onClick = onAdd,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_dl_plus),
+                        contentDescription = addLabel,
+                        modifier = Modifier.size(26.dp),
+                        tint = colors.textOnLight,
+                    )
+                }
+
+                NavTabItem(
+                    tab = JournalTab.Board,
+                    selected = active == JournalTab.Board,
+                    onClick = { onSelect(JournalTab.Board) },
+                )
+                NavTabItem(
+                    tab = JournalTab.Profile,
+                    selected = active == JournalTab.Profile,
+                    onClick = { onSelect(JournalTab.Profile) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavTabItem(
+    tab: JournalTab,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = DayFramesTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interaction, pressedScale = 0.88f)
+    val animated = motionEnabled()
+    val selectScale by animateFloatAsState(
+        targetValue = if (selected) 1.06f else 1f,
+        animationSpec = if (animated) MotionSpecs.TactileSpring else snap(),
+        label = "NavTabScale",
+    )
+    val tint by animateMotionColor(
+        if (selected) colors.textPrimary else colors.textIdle,
+        label = "NavTabTint",
+    )
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = ripple(bounded = true, radius = 26.dp, color = colors.textPrimary),
+                role = Role.Tab,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(tab.icon),
+            contentDescription = stringResource(tab.label),
+            modifier = Modifier
+                .size(24.dp)
+                .graphicsLayer {
+                    val combined = pressScale * selectScale
+                    scaleX = combined
+                    scaleY = combined
+                },
+            tint = tint,
+        )
+    }
+}
