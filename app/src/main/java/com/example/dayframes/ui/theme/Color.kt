@@ -1,18 +1,18 @@
 package com.example.dayframes.ui.theme
 
+import androidx.compose.foundation.background
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.example.dayframes.R
 
 @Immutable
@@ -59,24 +59,25 @@ object JournalColors {
     val accentRed = statusDanger
 }
 
-internal fun Modifier.topRedGradient(
-    alpha: Float = 0.24f,
-    radius: Dp = 320.dp,
-): Modifier = drawBehind {
-    val accent = JournalColors.accentAmber
-    val glowRadius = minOf(size.width * 0.92f, radius.toPx()).coerceAtLeast(1f)
-    drawRect(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.0f to accent.copy(alpha = alpha * 0.55f),
-                0.35f to accent.copy(alpha = alpha * 0.22f),
-                0.70f to accent.copy(alpha = alpha * 0.06f),
-                1.0f to Color.Transparent,
-            ),
-            center = Offset(size.width, 0f),
-            radius = glowRadius,
-        ),
+private val AmbientGlowTint = Color(0xFFC7A476)
+
+internal fun Modifier.ambientScreenBackground(baseColor: Color = JournalColors.bgBase): Modifier =
+    background(baseColor).topAmbientGlow(strength = 0.22f)
+
+internal fun Modifier.topAmbientGlow(strength: Float): Modifier = drawWithCache {
+    val glow = Brush.radialGradient(
+        0f to AmbientGlowTint.copy(alpha = strength),
+        0.32f to AmbientGlowTint.copy(alpha = strength * 0.64f),
+        0.74f to AmbientGlowTint.copy(alpha = strength * 0.12f),
+        1f to AmbientGlowTint.copy(alpha = 0f),
+        center = Offset(size.width / 2f, -size.width * 0.10f),
+        radius = minOf(size.width * 0.78f, size.height * 0.85f).coerceAtLeast(1f),
     )
+    onDrawBehind {
+        scale(scaleX = 1f, scaleY = 0.68f, pivot = Offset.Zero) {
+            drawRect(glow)
+        }
+    }
 }
 
 @Composable

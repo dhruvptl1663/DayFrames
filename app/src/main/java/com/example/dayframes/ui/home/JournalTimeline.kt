@@ -1,6 +1,7 @@
 package com.example.dayframes.ui.home
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -35,15 +36,23 @@ internal fun JournalTimeline(
     val locale = LocalConfiguration.current.locales[0]
     val weekday = remember(locale) { DateTimeFormatter.ofPattern("EEE", locale) }
     val monthYear = remember(locale) { DateTimeFormatter.ofPattern("MMM yy", locale) }
+    val colors = DayFramesTheme.colors
+    val typography = DayFramesTheme.typography
     LazyColumn(
         modifier = modifier.fillMaxSize(), state = list,
         contentPadding = PaddingValues(horizontal = DayFramesTheme.spacing.screenPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { Text(stringResource(R.string.nav_timeline), style = MaterialTheme.typography.displayLarge) }
+        item {
+            Text(
+                stringResource(R.string.nav_timeline),
+                style = typography.displayLargeTitle,
+                color = colors.textPrimary,
+            )
+        }
         if (state.photos.isEmpty()) item {
-            if (state.loading) CircularProgressIndicator()
-            else Text(stringResource(R.string.timeline_empty), style = DayFramesTheme.memoryCaption)
+            if (state.loading) CircularProgressIndicator(color = colors.accentAmber)
+            else Text(stringResource(R.string.timeline_empty), style = typography.callout, color = colors.textSecondary)
         }
         items(state.photos, key = { it.id }) { photo ->
             val focus = remember { FocusRequester() }
@@ -56,15 +65,14 @@ internal fun JournalTimeline(
             }
             val row = Modifier.fillMaxWidth().focusRequester(focus)
                 .clickable(role = Role.Button) { onOpen(photo, list.photoPosition(photo.id)) }
-            Row(row.clip(MaterialTheme.shapes.small).padding(vertical = 4.dp),
+            Row(row.clip(RoundedCornerShape(DayFramesTheme.radii.sm)).padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.width(68.dp)) {
-                    Text(photo.date.format(weekday), style = MaterialTheme.typography.labelMedium,
-                        color = DayFramesTheme.colors.mutedText)
-                    Text(photo.date.dayOfMonth.toString(), style = MaterialTheme.typography.headlineMedium)
-                    Text(photo.date.format(monthYear), style = MaterialTheme.typography.labelSmall)
+                    Text(photo.date.format(weekday), style = typography.caps, color = colors.textTertiary)
+                    Text(photo.date.dayOfMonth.toString(), style = typography.displayTitle1, color = colors.textPrimary)
+                    Text(photo.date.format(monthYear), style = typography.timestamp, color = colors.textTertiary)
                 }
-                Box(Modifier.fillMaxWidth().height(132.dp).then(motion.bounds(photo)).clip(MaterialTheme.shapes.medium)) {
+                Box(Modifier.fillMaxWidth().height(132.dp).then(motion.bounds(photo)).clip(RoundedCornerShape(DayFramesTheme.radii.md))) {
                     JournalImage(photo, FeedImageSize, Modifier.fillMaxSize().photoLayer({ list.photoPosition(photo.id) }) {
                         when {
                             !motion.enabled -> 0f

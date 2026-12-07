@@ -47,6 +47,11 @@
     <string name="park_example">Sample memory, Park walk, 28 November</string>
     <string name="gig_example">Sample memory, Sunday gig, 29 November</string>
     <string name="camera_permission">Allow camera access to take a photo.</string>
+    <string name="camera_mic_permission">Allow microphone access for short videos.</string>
+    <string name="camera_recording">Recording…</string>
+    <string name="camera_video_failed">Couldn’t record that video. Try again.</string>
+    <string name="camera_mode_video">VIDEO</string>
+    <string name="camera_mode_photo">PHOTO</string>
     <string name="camera_allow">Allow camera</string>
     <string name="camera_settings">Open settings</string>
     <string name="camera_problem">The camera couldn’t start.</string>
@@ -260,6 +265,44 @@
     <string name="dayline_welcome_headline">A private record of your days.</string>
     <string name="dayline_welcome_body">One photo or a 15-second video, pinned to the day it happened.</string>
     <string name="dayline_start_day">Start a day</string>
+    <string name="dayline_lets_begin">Let’s begin</string>
+    <string name="dayline_birthday_title">What’s your birthday?</string>
+    <string name="dayline_birthday_helper">Stays on this phone.</string>
+    <string name="dayline_count_my_days">Count my days</string>
+    <string name="dayline_days_youve_lived">DAYS YOU’VE LIVED</string>
+    <string name="dayline_how_many_picture">How many can you picture?</string>
+    <string name="dayline_picture_most">Most of them</string>
+    <string name="dayline_picture_hundred">A few hundred</string>
+    <string name="dayline_picture_few">Very few</string>
+    <string name="dayline_toast_days_fade">Most days quietly fade.</string>
+    <string name="dayline_what_were_you_doing">What were you doing?</string>
+    <string name="dayline_recall_clearly">I remember</string>
+    <string name="dayline_recall_roughly">It’s a blur</string>
+    <string name="dayline_recall_no_idea">Not really</string>
+    <string name="dayline_toast_nice_one_more">Nice. One more.</string>
+    <string name="dayline_turn_title">Days fade when nothing marks them.</string>
+    <string name="dayline_benefit_one_photo">One photo a day</string>
+    <string name="dayline_benefit_private">Private by default</string>
+    <string name="dayline_benefit_on_this_day">On this day, every year</string>
+    <string name="dayline_want_to_remember">I want to remember</string>
+    <string name="dayline_who_photos_for">Why do you usually take photos?</string>
+    <string name="dayline_audience_me">For me</string>
+    <string name="dayline_audience_loved">For loved ones</string>
+    <string name="dayline_audience_world">For the world</string>
+    <string name="dayline_audience_rarely">Rarely</string>
+    <string name="dayline_toast_just_for_you">Then this is just for you.</string>
+    <string name="dayline_when_remind">When should we remind you?</string>
+    <string name="dayline_chip_morning">Morning</string>
+    <string name="dayline_chip_lunch">Lunch</string>
+    <string name="dayline_chip_evening">Evening</string>
+    <string name="dayline_chip_before_bed">Before bed</string>
+    <string name="dayline_turn_on_reminders">Turn on reminders</string>
+    <string name="dayline_story_starts">Your story starts today.</string>
+    <string name="dayline_take_today_photo">Take today’s photo</string>
+    <string name="dayline_later">Later</string>
+    <string name="dayline_day_prefix">Day</string>
+    <string name="dayline_notif_preview_title">1 year ago today</string>
+    <string name="dayline_notif_preview_body">What does today look like?</string>
     <string name="dayline_how_title">Your day, one moment at a time</string>
     <string name="dayline_feature_capture_title">Capture a photo or 15s video</string>
     <string name="dayline_feature_capture_body">Shot inside Dayline, front or back camera.</string>
@@ -283,8 +326,16 @@
     <string name="dayline_not_now">Not now</string>
 
     <string name="dayline_now">Now</string>
-    <string name="dayline_privacy_sheet_title">Only on this phone</string>
-    <string name="dayline_privacy_sheet_body">Your photos, videos, captions, places, and moods stay stored privately on this device. Nothing is uploaded or shared unless you export it.</string>
+    <plurals name="streak_celebration_title">
+        <item quantity="one">%d-day streak</item>
+        <item quantity="other">%d-day streak</item>
+    </plurals>
+    <string name="streak_celebration_started">Your streak starts here.</string>
+    <string name="streak_celebration_extended">You kept your streak going.</string>
+    <string name="streak_celebration_week">Last 7 days</string>
+    <string name="streak_celebration_captured">%1$s, memory saved</string>
+    <string name="streak_celebration_blank">%1$s, no memory</string>
+    <string name="streak_celebration_label">Day streak</string>
     <plurals name="dayline_streak_days">
         <item quantity="one">%d day</item>
         <item quantity="other">%d days</item>
@@ -303,7 +354,6 @@
     <string name="dayline_segment_evening">Evening</string>
     <string name="dayline_segment_night">Night</string>
     <string name="dayline_added_to_today">Added to today</string>
-    <string name="dayline_untitled_moment">Captured moment</string>
     <string name="dayline_add_caption_pill">Add a caption…</string>
     <string name="dayline_add_mood_pill">Mood</string>
 
@@ -328,9 +378,10 @@
     <string name="dayline_caption_placeholder">What was this moment?</string>
     <string name="dayline_mood_subtitle">One per moment · optional</string>
     <string name="dayline_save_to_today">Save to today</string>
+    <string name="dayline_save_now">Save now</string>
+    <string name="dayline_add_caption">Add caption</string>
     <string name="dayline_save_changes">Save changes</string>
     <string name="dayline_saving_dots">Saving…</string>
-    <string name="dayline_skip_details">Skip details</string>
     <string name="dayline_delete_moment">Delete moment</string>
     <string name="dayline_use_this_place">Use this place</string>
     <string name="dayline_pick_on_map">Pick on map</string>
@@ -349,6 +400,10 @@
     <string name="dayline_save_error_banner">Couldn’t save. Try again.</string>
     <string name="dayline_retry">Retry</string>
     <string name="dayline_try_again">Try again</string>
+    <string name="review_place_recent_sub">Used recently</string>
+    <string name="review_play_video">Play video</string>
+    <string name="review_pause_video">Pause video</string>
+    <string name="review_back">Back</string>
 
     <!-- Moment Viewer (7A, 7B, 7C) -->
     <string name="dayline_edit">Edit</string>
@@ -358,6 +413,11 @@
     <string name="dayline_delete_confirm_title">Remove this moment from %1$s?</string>
     <string name="dayline_delete_confirm_body">It’s deleted from this phone. This can’t be undone.</string>
     <string name="dayline_keep">Keep</string>
+    <string name="viewer_play">Play video</string>
+    <string name="viewer_pause">Pause video</string>
+    <string name="viewer_mute">Mute</string>
+    <string name="viewer_unmute">Unmute</string>
+    <string name="viewer_seek">Video position</string>
 
     <!-- Calendar (9A, 9B) -->
     <string name="dayline_no_moments_day">No moments on this day.</string>
@@ -378,6 +438,21 @@
     <string name="dayline_tab_recent">RECENT</string>
     <string name="dayline_tab_moods">MOODS</string>
     <string name="dayline_kept_privately_since">Kept privately since %1$s</string>
+    <!-- Memories (10A, 10B) -->
+    <string name="memories_one_year_ago">One year ago today</string>
+    <string name="memories_two_years_ago">Two years ago today</string>
+    <string name="memories_years_ago">%1$d years ago today</string>
+    <string name="memories_choose_year">Choose year, %1$d selected</string>
+    <string name="memories_filters">Filters</string>
+    <string name="memories_remove_filter">Remove filter %1$s</string>
+    <string name="memories_clear_search">Clear search</string>
+    <string name="memories_no_results">No moments match these filters.</string>
+    <!-- You (11A, 11B) -->
+    <plurals name="you_places_count">
+        <item quantity="one">%d place</item>
+        <item quantity="other">%d places</item>
+    </plurals>
+    <string name="you_rename">Rename profile</string>
 
     <!-- Settings (12A, 12B, 12C) -->
     <string name="dayline_settings">Settings</string>
@@ -400,9 +475,43 @@
     <string name="dayline_delete_all_title">Delete all data?</string>
     <string name="dayline_delete_all_body">This removes all %1$d moments from this phone. Type “delete” to confirm.</string>
     <string name="dayline_delete_everything">Delete everything</string>
+    <string name="settings_camera_photo">Photo</string>
+    <string name="settings_camera_video">Video</string>
+    <string name="settings_video_length_value">%1$ds</string>
+    <string name="settings_delete_confirm_hint">delete</string>
+    <string name="settings_wheel_hour">Hour</string>
+    <string name="settings_wheel_minute">Minute</string>
+    <string name="settings_wheel_period">AM or PM</string>
 
     <!-- States (13B, 13E) -->
     <string name="dayline_first_day_title">Your first day starts here</string>
     <string name="dayline_first_day_body">Capture a photo or a 15-second video. It stays on this phone.</string>
+    <string name="home_offline_banner">Saved on this phone. Backup will retry.</string>
     <string name="dayline_saved_on_phone_banner">Saved on this phone. Nothing leaves your device.</string>
+    <string name="onboarding_step_count">Step %1$d of %2$d</string>
+    <string name="onboarding_start_collecting">Start collecting</string>
+    <string name="onboarding_days_since">Since %1$s</string>
+    <string name="onboarding_days_reflection">But wait, do you remember?</string>
+    <string name="onboarding_reflect_continue">Remember what?</string>
+    <string name="onboarding_recall_heading">Do you remember?</string>
+    <string name="onboarding_recall_year">A year ago</string>
+    <string name="onboarding_recall_month">A month ago</string>
+    <string name="onboarding_recall_week">A week ago</string>
+    <string name="onboarding_recall_last_weekday">Last %1$s</string>
+    <string name="onboarding_recall_year_question">What were you doing on this day a year ago?</string>
+    <string name="onboarding_recall_month_question">What were you doing on this day a month ago?</string>
+    <string name="onboarding_recall_week_question">What were you doing on this day a week ago?</string>
+    <string name="onboarding_memory_milestone_title">There’s still time.</string>
+    <plurals name="onboarding_memory_milestone_count_label">
+        <item quantity="one">day to make memories</item>
+        <item quantity="other">days to make memories</item>
+    </plurals>
+    <string name="onboarding_recall_summary_none_clear">None of those days came back clearly.</string>
+    <string name="onboarding_recall_summary_week_faded">Even last week can feel far away.</string>
+    <string name="onboarding_recall_summary_some_clear">Some days stick. Others fade.</string>
+    <string name="onboarding_memory_milestone_body">Make new memories. Keep the little moments.</string>
+    <string name="onboarding_recall_summary_all_clear">Some moments stay with you.</string>
+    <string name="onboarding_recall_summary_body">A photo can bring back the little details. Start with a moment from today.</string>
+    <string name="onboarding_recall_summary_continue">Look ahead</string>
+    <string name="onboarding_recall_summary_all_clear_body">You remembered all three days. Save one little thing from today, too.</string>
 </resources>

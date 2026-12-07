@@ -139,8 +139,7 @@ internal fun YouProfileScreen(
 
     LazyColumn(
         modifier = modifier
-            .fillMaxSize()
-            .background(colors.bgBase),
+            .fillMaxSize(),
         contentPadding = PaddingValues(bottom = 110.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -248,8 +247,9 @@ internal fun YouProfileScreen(
             Spacer(Modifier.height(18.dp))
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = colors.bgRaised,
+                color = colors.bgCard,
                 border = BorderStroke(1.dp, colors.strokeHairline),
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),

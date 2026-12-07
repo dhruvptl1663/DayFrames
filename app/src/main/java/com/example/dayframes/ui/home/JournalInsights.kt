@@ -42,20 +42,6 @@ internal fun computeJournalInsights(
     val byDate = photos.groupBy { it.date }
     val todayMemories = byDate[today].orEmpty()
 
-    // Streak counts consecutive days with at least one memory ending today,
-    // or ending yesterday if today has not been captured yet.
-    val anchor = when {
-        byDate.containsKey(today) -> today
-        byDate.containsKey(today.minusDays(1)) -> today.minusDays(1)
-        else -> null
-    }
-    var streak = 0
-    var cursor = anchor
-    while (cursor != null && byDate.containsKey(cursor)) {
-        streak++
-        cursor = cursor.minusDays(1)
-    }
-
     val weekStrip = (6 downTo 0).map { offset ->
         val date = today.minusDays(offset.toLong())
         DayRing(
@@ -74,11 +60,40 @@ internal fun computeJournalInsights(
     val flashbackDaysAgo = flashback?.let { ChronoUnit.DAYS.between(it.date, today) } ?: 0L
 
     return JournalInsights(
-        streakDays = streak,
+        streakDays = activeStreakDays(byDate.keys, today),
         totalDays = byDate.size,
         weekStrip = weekStrip,
         todayMemories = todayMemories,
         flashback = flashback,
         flashbackDaysAgo = flashbackDaysAgo,
     )
+}
+
+internal data class StreakIncrease(
+    val previousDays: Int,
+    val days: Int,
+    val earnedDate: LocalDate,
+    val today: LocalDate,
+)
+
+internal fun detectStreakIncrease(
+    existingDates: Set<LocalDate>,
+    savedDate: LocalDate,
+    today: LocalDate,
+): StreakIncrease? {
+    if (savedDate in existingDates || savedDate.isAfter(today)) return null
+    val previous = activeStreakDays(existingDates, today)
+    val updated = activeStreakDays(existingDates + savedDate, today)
+    return if (updated > previous) StreakIncrease(previous, updated, savedDate, today) else null
+}
+
+private fun activeStreakDays(dates: Set<LocalDate>, today: LocalDate): Int {
+    // A streak remains active through today if the last memory was captured yesterday.
+    var day = if (today in dates) today else today.minusDays(1)
+    var streak = 0
+    while (day in dates) {
+        streak++
+        day = day.minusDays(1)
+    }
+    return streak
 }

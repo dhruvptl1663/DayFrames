@@ -42,7 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
@@ -57,6 +59,7 @@ import com.example.dayframes.ui.home.MotionSpecs
 import com.example.dayframes.ui.home.motionEnabled
 import com.example.dayframes.ui.home.pressScale
 import com.example.dayframes.ui.theme.DayFramesTheme
+import dev.chrisbanes.haze.HazeState
 
 internal enum class DaylinePillStyle {
     Primary,
@@ -127,7 +130,7 @@ internal fun DaylinePillButton(
             .pressScale(interaction, pressedScale = 0.97f, enabled = enabled && !loading)
             .then(
                 if (style == DaylinePillStyle.Glass) {
-                    Modifier.topInnerHighlight(colors.glassInnerHighlight)
+                    Modifier.topInnerHighlight(colors.glassInnerHighlight, CircleShape)
                 } else {
                     Modifier
                 },
@@ -186,18 +189,50 @@ internal fun DaylinePillButton(
 internal fun DaylineGlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(DayFramesTheme.radii.lg),
-    containerColor: Color = DayFramesTheme.colors.bgGlass,
+    style: DaylineGlassStyle = DaylineGlassStyle.Card,
+    containerColor: Color = Color.Unspecified,
     borderColor: Color = DayFramesTheme.colors.strokeHairline,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    hazeState: HazeState? = LocalDaylineHazeState.current,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .daylineGlass(
+                shape = shape,
+                style = style,
+                hazeState = hazeState,
+                fill = if (containerColor != Color.Unspecified) containerColor else style.fill,
+                borderColor = borderColor,
+            )
+            .padding(contentPadding),
+        content = content,
+    )
+}
+
+@Composable
+internal fun DaylineSolidCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(DayFramesTheme.radii.lg),
+    containerColor: Color = DayFramesTheme.colors.bgCard,
+    borderColor: Color = DayFramesTheme.colors.strokeHairline,
+    elevated: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val colors = DayFramesTheme.colors
     Box(
         modifier = modifier
+            .then(
+                if (elevated) {
+                    // Figma Elevation/Raised: y 8 / blur 24 / black 55%
+                    Modifier.dropShadow(shape, Color.Black.copy(alpha = 0.55f), offsetY = 8.dp, blur = 24.dp)
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape)
             .background(containerColor)
             .border(1.dp, borderColor, shape)
-            .topInnerHighlight(colors.glassInnerHighlight)
             .padding(contentPadding),
         content = content,
     )
@@ -213,6 +248,8 @@ internal fun DaylineIconCircleButton(
     iconSize: Dp = 20.dp,
     enabled: Boolean = true,
     tint: Color = DayFramesTheme.colors.textPrimary,
+    style: DaylineGlassStyle = DaylineGlassStyle.Card,
+    hazeState: HazeState? = LocalDaylineHazeState.current,
 ) {
     val colors = DayFramesTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -221,10 +258,7 @@ internal fun DaylineIconCircleButton(
         modifier = modifier
             .size(size)
             .pressScale(interaction, pressedScale = 0.90f, enabled = enabled)
-            .clip(CircleShape)
-            .background(colors.bgGlass)
-            .border(1.dp, colors.strokeHairline, CircleShape)
-            .topInnerHighlight(colors.glassInnerHighlight)
+            .daylineGlass(CircleShape, style, hazeState)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = colors.textPrimary),
@@ -298,17 +332,14 @@ internal fun DaylineToast(
             androidx.compose.animation.ExitTransition.None
         },
     ) {
-        Surface(
-            shape = CircleShape,
-            color = colors.bgCard,
-            border = BorderStroke(1.dp, colors.strokeStrong),
-            shadowElevation = 12.dp,
-            modifier = Modifier.height(44.dp),
+        Box(
+            modifier = Modifier
+                .height(44.dp)
+                .daylineGlass(CircleShape, DaylineGlassStyle.Bar, LocalDaylineHazeState.current),
+            contentAlignment = Alignment.Center,
         ) {
             Row(
-                modifier = Modifier
-                    .topInnerHighlight(colors.glassInnerHighlight)
-                    .padding(start = 8.dp, end = 18.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -335,16 +366,6 @@ internal fun DaylineToast(
             }
         }
     }
-}
-
-internal fun Modifier.topInnerHighlight(color: Color): Modifier = drawWithContent {
-    drawContent()
-    drawLine(
-        color = color,
-        start = Offset(size.width * 0.12f, 0.5f),
-        end = Offset(size.width * 0.88f, 0.5f),
-        strokeWidth = 1.dp.toPx(),
-    )
 }
 
 internal data class DaylineMoodDisplay(

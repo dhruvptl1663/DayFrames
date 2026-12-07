@@ -6,37 +6,36 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -59,13 +57,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.dayframes.R
 import com.example.dayframes.ui.components.DaylineIconCircleButton
 import com.example.dayframes.ui.theme.DayFramesTheme
-import com.example.dayframes.ui.theme.InterFont
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -73,6 +69,13 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
+
+// Figma "9 · Calendar" (frames 4:4295 / 4:4297) + "Calendar Day" component (4:1702).
+private val CalendarCellWidth = 48.dp
+private val CalendarCellHeight = 56.dp
+private val CalendarCellShape = RoundedCornerShape(16.dp)
+private val CalendarPipShape = RoundedCornerShape(4.dp)
+private val DayListShape = RoundedCornerShape(28.dp)
 
 @Composable
 internal fun JournalCalendar(
@@ -97,7 +100,7 @@ internal fun JournalCalendar(
     val activeMemories = byDate[selected].orEmpty()
 
     val fullDate = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
-    val monthOnlyFormat = remember(locale) { DateTimeFormatter.ofPattern("MMMM", locale) }
+    val monthOnlyFormat = remember(locale) { DateTimeFormatter.ofPattern("LLLL", locale) }
     val yearOnlyFormat = remember(locale) { DateTimeFormatter.ofPattern("yyyy", locale) }
     val daySheetDateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE, d MMM", locale) }
     val is24Hour = DateFormat.is24HourFormat(context)
@@ -115,13 +118,14 @@ internal fun JournalCalendar(
     }
 
     Column(
-        modifier = modifier.background(colors.bgBase),
+        modifier = modifier,
     ) {
+        // Month Header — 362 x 36, body pad top 4 / sides 20.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 14.dp, bottom = 12.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 4.dp)
+                .height(36.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -131,26 +135,22 @@ internal fun JournalCalendar(
                     .clickable(
                         role = Role.Button,
                         onClickLabel = stringResource(R.string.calendar_jump),
-                    ) { choosingMonth = true }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.Bottom,
+                    ) { choosingMonth = true },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = month.format(monthOnlyFormat),
+                    text = month.format(monthOnlyFormat).replaceFirstChar { it.titlecase(locale) },
+                    style = typography.displayTitle1,
                     color = colors.textPrimary,
-                    fontFamily = InterFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp,
-                    letterSpacing = (-0.6).sp,
+                    maxLines = 1,
+                    modifier = Modifier.alignByBaseline(),
                 )
                 Text(
                     text = month.format(yearOnlyFormat),
+                    style = typography.displayTitle2,
                     color = colors.textTertiary,
-                    fontFamily = InterFont,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 22.sp,
-                    modifier = Modifier.padding(bottom = 2.dp),
+                    maxLines = 1,
+                    modifier = Modifier.alignByBaseline(),
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -160,6 +160,7 @@ internal fun JournalCalendar(
                     onClick = { navigate(selected.minusMonths(1)) },
                     enabled = month > YearMonth.of(1, 1),
                     size = 36.dp,
+                    iconSize = 18.dp,
                 )
                 DaylineIconCircleButton(
                     icon = R.drawable.ic_dl_chevron_right,
@@ -167,40 +168,44 @@ internal fun JournalCalendar(
                     onClick = { navigate(selected.plusMonths(1)) },
                     enabled = month < YearMonth.of(9999, 12),
                     size = 36.dp,
+                    iconSize = 18.dp,
                 )
             }
         }
 
+        // Body: grid + day list scroll together above the floating tab bar
+        // (HomeScreen already reserves the tab bar height via the modifier's bottom padding).
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
             state = list,
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "calendar-grid") {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    // Weekdays — 16 pt row, SemiBold 12 / +8% tracking, tertiary.
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp),
+                            .height(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         repeat(7) { offset ->
                             val weekday = firstWeekday.plus(offset.toLong())
                             Box(
-                                modifier = Modifier.weight(1f),
+                                modifier = calendarColumn(),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = weekday.getDisplayName(TextStyle.NARROW, locale),
+                                    style = typography.caps,
                                     color = colors.textTertiary,
-                                    fontFamily = InterFont,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp,
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -228,9 +233,12 @@ internal fun JournalCalendar(
                         val targetGridStart = targetStart.minusDays(targetLeading.toLong())
                         val weeks = (targetLeading + targetMonth.lengthOfMonth() + 6) / 7
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             repeat(weeks) { week ->
-                                Row(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
                                     repeat(7) { col ->
                                         val date = targetGridStart.plusDays((week * 7 + col).toLong())
                                         val inMonth = date.month == targetMonth.month
@@ -253,7 +261,7 @@ internal fun JournalCalendar(
                                             isToday = date == today,
                                             preview = dayPhotos.firstOrNull(),
                                             description = description,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = calendarColumn(),
                                             onSelect = { navigate(date) },
                                         )
                                     }
@@ -265,84 +273,75 @@ internal fun JournalCalendar(
             }
 
             item(key = "day-list-card") {
-                Spacer(Modifier.height(16.dp))
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = colors.bgRaised,
-                    border = BorderStroke(1.dp, colors.strokeHairline),
+                val empty = !loading && activeMemories.isEmpty()
+                // Day List — #141416, hairline, r28. Moments: pad 16 / gap 8. Empty: pad 24 / gap 12.
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .clip(DayListShape)
+                        .background(colors.bgRaised)
+                        .border(1.dp, colors.strokeHairline, DayListShape)
+                        .then(
+                            if (empty) {
+                                Modifier
+                                    .clickable(
+                                        enabled = canAdd && selected == today,
+                                        role = Role.Button,
+                                        onClick = onAdd,
+                                    )
+                                    .padding(24.dp)
+                            } else {
+                                Modifier.padding(16.dp)
+                            },
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(if (empty) 12.dp else 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                            .height(22.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = selected.format(daySheetDateFormat),
-                                style = typography.headline,
-                                color = colors.textPrimary,
-                            )
-                            Text(
-                                text = pluralStringResource(
-                                    R.plurals.dayline_moments_count,
-                                    activeMemories.size,
-                                    activeMemories.size,
-                                ),
-                                style = typography.timestamp,
-                                color = colors.textTertiary,
-                            )
-                        }
+                        Text(
+                            text = selected.format(daySheetDateFormat),
+                            style = typography.headline,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.dayline_moments_count,
+                                activeMemories.size,
+                                activeMemories.size,
+                            ),
+                            style = typography.timestamp,
+                            color = colors.textTertiary,
+                            maxLines = 1,
+                        )
+                    }
 
-                        when {
-                            loading -> {
-                                Spacer(Modifier.height(16.dp))
-                                LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = colors.accentAmber,
-                                    trackColor = colors.strokeHairline,
+                    when {
+                        loading && activeMemories.isEmpty() -> {
+                            Spacer(Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = colors.accentAmber,
+                                trackColor = colors.strokeHairline,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        empty -> DayListEmpty()
+                        else -> {
+                            activeMemories.forEach { photo ->
+                                DaylineMomentRow(
+                                    photo = photo,
+                                    timeFormat = timeFormat,
+                                    onClick = { onOpen(photo) },
                                 )
-                            }
-                            activeMemories.isEmpty() -> {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .clickable(enabled = canAdd && selected == today) { onAdd() }
-                                        .padding(vertical = 28.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_dl_calendar),
-                                        contentDescription = null,
-                                        tint = colors.textIdle,
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.dayline_no_moments_day),
-                                        style = typography.footnote,
-                                        color = colors.textTertiary,
-                                    )
-                                }
-                            }
-                            else -> {
-                                Spacer(Modifier.height(10.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    activeMemories.forEach { photo ->
-                                        DaylineMomentRow(
-                                            photo = photo,
-                                            timeFormat = timeFormat,
-                                            onClick = { onOpen(photo) },
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
@@ -357,6 +356,28 @@ internal fun JournalCalendar(
             navigate(target.atDay(minOf(selected.dayOfMonth, target.lengthOfMonth())))
         }
     }
+}
+
+/** A 48 pt column that shrinks on narrow screens; leftover row width is spread by SpaceBetween. */
+private fun RowScope.calendarColumn(): Modifier = Modifier
+    .weight(1f, fill = false)
+    .widthIn(max = CalendarCellWidth)
+    .fillMaxWidth()
+
+@Composable
+private fun ColumnScope.DayListEmpty() {
+    val colors = DayFramesTheme.colors
+    Icon(
+        painter = painterResource(R.drawable.ic_dl_calendar),
+        contentDescription = null,
+        tint = colors.textIdle,
+        modifier = Modifier.size(28.dp),
+    )
+    Text(
+        text = stringResource(R.string.dayline_no_moments_day),
+        style = DayFramesTheme.typography.callout,
+        color = colors.textSecondary,
+    )
 }
 
 @Composable
@@ -378,11 +399,11 @@ private fun DaylineCalendarCell(
         else -> colors.textPrimary
     }
 
-    Box(
+    // Calendar Day: 48 x 56, r16, vertical stack (day 20 pt · gap 4 · pip 14 / dot 6) centred.
+    Column(
         modifier = modifier
-            .height(54.dp)
-            .padding(horizontal = 2.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(CalendarCellHeight)
+            .clip(CalendarCellShape)
             .background(if (isSelected) colors.bgInverse else Color.Transparent)
             .selectable(
                 selected = isSelected,
@@ -392,69 +413,38 @@ private fun DaylineCalendarCell(
                 onClick = onSelect,
             )
             .semantics { contentDescription = description },
-        contentAlignment = Alignment.TopCenter,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 6.dp, bottom = 5.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = date.dayOfMonth.toString(),
-                fontFamily = InterFont,
-                fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 14.sp,
-                color = textColor,
-            )
-            when {
-                preview != null -> {
-                    JournalImage(
-                        photo = preview,
-                        size = 120,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(RoundedCornerShape(5.dp)),
-                        scale = ContentScale.Crop,
-                        showVideoBadge = false,
-                    )
-                }
-                isToday -> {
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 5.dp)
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentAmber),
-                    )
-                }
-                else -> {
-                    Spacer(Modifier.height(18.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MonthArrow(label: Int, forward: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    val colors = DayFramesTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val tint = if (enabled) colors.textPrimary else colors.textSecondary.copy(alpha = 0.4f)
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interaction,
-    ) {
-        Icon(
-            painterResource(R.drawable.memory_back),
-            stringResource(label),
-            Modifier
-                .size(16.dp)
-                .pressScale(interaction, pressedScale = 0.84f, enabled = enabled)
-                .rotate(if (forward) 180f else 0f),
-            tint = tint,
+        Text(
+            text = date.dayOfMonth.toString(),
+            style = DayFramesTheme.typography.calloutMedium,
+            color = textColor,
+            maxLines = 1,
         )
+        when {
+            !inMonth -> Spacer(Modifier.size(6.dp))
+            preview != null -> {
+                JournalImage(
+                    photo = preview,
+                    size = 64,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clip(CalendarPipShape)
+                        .border(1.dp, colors.strokeStrong, CalendarPipShape),
+                    scale = ContentScale.Crop,
+                    showVideoBadge = false,
+                )
+            }
+            isToday -> {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(colors.accentAmber),
+                )
+            }
+            else -> Spacer(Modifier.size(6.dp))
+        }
     }
 }

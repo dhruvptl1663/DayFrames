@@ -35,6 +35,7 @@ internal data class JournalState(
     val loading: Boolean = true,
     val saving: Boolean = false,
     val saveFailed: Boolean = false,
+    val streakIncrease: StreakIncrease? = null,
 )
 
 internal class JournalPhotos(app: Application) : AndroidViewModel(app) {
@@ -43,13 +44,11 @@ internal class JournalPhotos(app: Application) : AndroidViewModel(app) {
     private val mutableState = MutableStateFlow(JournalState())
     val state = mutableState.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            val photos = withContext(Dispatchers.IO) { store.load().map { it.withImageDimensions() } }
-            mutableState.update { current ->
-                val merged = (current.photos + photos).distinctBy { it.id }.sortedWith(newestMemoryFirst)
-                current.copy(photos = merged, loading = false)
-            }
+    private val initialLoad = viewModelScope.launch {
+        val photos = withContext(Dispatchers.IO) { store.load().map { it.withImageDimensions() } }
+        mutableState.update { current ->
+            val merged = (current.photos + photos).distinctBy { it.id }.sortedWith(newestMemoryFirst)
+            current.copy(photos = merged, loading = false)
         }
     }
 
@@ -67,9 +66,19 @@ internal class JournalPhotos(app: Application) : AndroidViewModel(app) {
         mutableState.update { it.copy(saving = true, saveFailed = false) }
         viewModelScope.launch {
             try {
+                initialLoad.join()
                 val photo = withContext(Dispatchers.IO) {
+                    val pathHint = source.lastPathSegment.orEmpty()
                     val detectedMime = appContext.contentResolver.getType(source)
-                    val isVideo = detectedMime?.startsWith("video/") == true
+                        ?: when {
+                            pathHint.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
+                            pathHint.endsWith(".mov", ignoreCase = true) -> "video/quicktime"
+                            pathHint.endsWith(".webm", ignoreCase = true) -> "video/webm"
+                            else -> null
+                        }
+                    val isVideo = detectedMime?.startsWith("video/") == true ||
+                        pathHint.contains("video.", ignoreCase = true) ||
+                        pathHint.endsWith(".mp4", ignoreCase = true)
                     if (isVideo) {
                         val extension = MimeTypeMap.getSingleton()
                             .getExtensionFromMimeType(detectedMime)
@@ -107,8 +116,13 @@ internal class JournalPhotos(app: Application) : AndroidViewModel(app) {
                         }.withImageDimensions()
                     }
                 }
+                val today = LocalDate.now()
                 mutableState.update { old ->
-                    old.copy(photos = (old.photos + photo).distinctBy { it.id }.sortedWith(newestMemoryFirst))
+                    val increase = detectStreakIncrease(old.photos.mapTo(mutableSetOf()) { it.date }, photo.date, today)
+                    old.copy(
+                        photos = (old.photos + photo).distinctBy { it.id }.sortedWith(newestMemoryFirst),
+                        streakIncrease = increase ?: old.streakIncrease,
+                    )
                 }
                 onSaved?.invoke(photo)
             } catch (cancelled: CancellationException) {
@@ -118,6 +132,12 @@ internal class JournalPhotos(app: Application) : AndroidViewModel(app) {
             } finally {
                 mutableState.update { it.copy(saving = false) }
             }
+        }
+    }
+
+    fun dismissStreakIncrease(increase: StreakIncrease) {
+        mutableState.update { current ->
+            if (current.streakIncrease == increase) current.copy(streakIncrease = null) else current
         }
     }
 
@@ -162,7 +182,7 @@ internal class JournalPhotos(app: Application) : AndroidViewModel(app) {
 }
 
 // Read only the header so the list can lay out legacy photos before loading thumbnails.
-private fun JournalPhoto.withImageDimensions(): JournalPhoto {
+internal fun JournalPhoto.withImageDimensions(): JournalPhoto {
     if (isVideo) {
         val meta = readVideoMetadata(file) ?: return this
         val ratio = meta.aspectRatio

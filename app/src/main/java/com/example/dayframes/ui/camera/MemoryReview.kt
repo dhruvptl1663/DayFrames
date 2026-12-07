@@ -13,34 +13,39 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,9 +53,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -69,29 +72,39 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.example.dayframes.R
-import com.example.dayframes.ui.components.DaylineGlassCard
+import com.example.dayframes.ui.components.DaylineGlassStyle
 import com.example.dayframes.ui.components.DaylineIconCircleButton
 import com.example.dayframes.ui.components.DaylinePillButton
 import com.example.dayframes.ui.components.DaylinePillStyle
+import com.example.dayframes.ui.components.daylineGlass
+import com.example.dayframes.ui.components.daylineHazeSource
+import com.example.dayframes.ui.components.dropShadow
+import com.example.dayframes.ui.components.rememberDaylineHazeState
 import com.example.dayframes.ui.components.topInnerHighlight
 import com.example.dayframes.ui.home.JournalImage
 import com.example.dayframes.ui.home.JournalPhoto
 import com.example.dayframes.ui.home.formatVideoDuration
 import com.example.dayframes.ui.home.isVideo
+import com.example.dayframes.ui.home.motionEnabled
 import com.example.dayframes.ui.home.pressScale
+import com.example.dayframes.ui.home.withImageDimensions
 import com.example.dayframes.ui.theme.DayFramesTheme
+import com.example.dayframes.ui.theme.ambientScreenBackground
+import com.example.dayframes.ui.theme.topAmbientGlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.format.DateTimeFormatter
@@ -114,6 +127,21 @@ private enum class PlaceActionMode {
     Hide,
 }
 
+/** Figma "Review Controls" / "Edit Top" bar height under the status bar. */
+private val ReviewControlsHeight = 56.dp
+private val EditTopHeight = 60.dp
+private val ReviewActionHeight = 52.dp
+private val ReviewActionGap = 8.dp
+
+/**
+ * Figma 6 · Review + Details (6A photo, 6B place picker, 6C video + location error),
+ * 8 · Edit Moment (8A prefilled sheet) and 13C/13D (saving spinner, save failed toast).
+ *
+ * The preview is the Haze source for the glass controls drawn over it.
+ * The "Add to today" / "Edit moment" sheet is the Figma Bottom Sheet: #141416, top radius 32,
+ * hairline, 1 px inner highlight and a y12 / r32 black 45% drop shadow.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MemoryReview(
     photo: JournalPhoto,
@@ -128,6 +156,7 @@ internal fun MemoryReview(
     val context = LocalContext.current
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
+    val animated = motionEnabled()
     val locale = LocalConfiguration.current.locales[0]
     val clockPattern = if (DateFormat.is24HourFormat(context)) "Hm" else "hm"
     val timeText = photo.capturedAt?.format(
@@ -145,7 +174,8 @@ internal fun MemoryReview(
     var mood by rememberSaveable(photo.id) { mutableStateOf(photo.mood) }
     var detectedPlace by rememberSaveable(photo.id) { mutableStateOf<String?>(null) }
     var locationFailed by rememberSaveable(photo.id) { mutableStateOf(false) }
-    var pickingPlace by rememberSaveable { mutableStateOf(false) }
+    var detailsOpen by rememberSaveable(photo.id) { mutableStateOf(false) }
+    var pickingPlace by rememberSaveable(photo.id) { mutableStateOf(false) }
     var placeMode by rememberSaveable(photo.id) {
         mutableStateOf(
             when {
@@ -155,17 +185,27 @@ internal fun MemoryReview(
             },
         )
     }
-    var playingVideo by remember { mutableStateOf(false) }
+    var videoStarted by remember(photo.id) { mutableStateOf(false) }
+    var playingVideo by remember(photo.id) { mutableStateOf(false) }
+    val showingDetails = editing || detailsOpen
 
-    LaunchedEffect(photo.id) {
-        if (!editing && place.isBlank()) {
+    LaunchedEffect(photo.id, showingDetails) {
+        if (!editing && showingDetails && place.isBlank() && placeMode == PlaceActionMode.UseCurrent) {
             val resolved = withContext(Dispatchers.IO) { readDevicePlace(context) }
-            if (resolved != null) {
+            if (resolved != null && place.isBlank() && placeMode == PlaceActionMode.UseCurrent) {
                 detectedPlace = resolved
                 place = resolved
-                placeMode = PlaceActionMode.UseCurrent
                 locationFailed = false
             }
+        }
+    }
+
+    fun save() {
+        if (saving) return
+        if (showingDetails) {
+            onSave(caption.trim(), place.trim(), mood)
+        } else {
+            onSave("", "", null)
         }
     }
 
@@ -173,304 +213,390 @@ internal fun MemoryReview(
         when {
             saving -> Unit
             pickingPlace -> pickingPlace = false
+            detailsOpen -> detailsOpen = false
             else -> onBack()
+        }
+    }
+
+    val haze = rememberDaylineHazeState()
+    val topBarHeight = if (editing) EditTopHeight else ReviewControlsHeight
+    val fitPhoto = !editing && !photo.isVideo
+    var aspectRatio by remember(photo.file, photo.revision, photo.aspectRatio) { mutableStateOf(photo.aspectRatio) }
+    LaunchedEffect(photo, fitPhoto) {
+        if (fitPhoto && aspectRatio == null) {
+            aspectRatio = withContext(Dispatchers.IO) { photo.withImageDimensions().aspectRatio }
         }
     }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.bgBase),
+            .ambientScreenBackground(),
     ) {
-        val mediaHeight = maxHeight * 0.46f
+        val actionsSideBySide = maxWidth >= 360.dp && LocalDensity.current.fontScale <= 1.15f
+        val actionsHeight = if (actionsSideBySide) ReviewActionHeight else ReviewActionHeight * 2 + ReviewActionGap
+        val previewInsets = if (fitPhoto) {
+            Modifier
+                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 16.dp, end = 16.dp, top = topBarHeight + 8.dp, bottom = actionsHeight + 24.dp)
+        } else {
+            Modifier
+        }
+        val previewFrame = if (fitPhoto) {
+            val ratio = aspectRatio?.takeIf { it > 0f && it.isFinite() }
+            val frameSize = if (ratio != null) Modifier.aspectRatio(ratio) else Modifier.fillMaxSize()
+            frameSize.clip(RoundedCornerShape(DayFramesTheme.radii.xl))
+        } else {
+            Modifier.fillMaxSize()
+        }
 
-        // Upper media background
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(mediaHeight + 28.dp)
-                .align(Alignment.TopCenter),
+                .fillMaxSize()
+                .daylineHazeSource(haze)
+                .then(previewInsets),
+            contentAlignment = Alignment.Center,
         ) {
             JournalImage(
                 photo = photo,
                 size = 1600,
-                modifier = Modifier.fillMaxSize(),
-                scale = ContentScale.Crop,
+                modifier = previewFrame,
+                scale = if (fitPhoto) ContentScale.Fit else ContentScale.Crop,
                 showVideoBadge = false,
             )
-            if (photo.isVideo && playingVideo) {
+            if (photo.isVideo && videoStarted) {
                 AndroidView(
                     factory = { ctx ->
                         VideoView(ctx).apply {
                             setVideoURI(Uri.fromFile(photo.file))
-                            setOnPreparedListener { mp ->
-                                mp.isLooping = true
-                                start()
-                            }
+                            setOnPreparedListener { mp -> mp.isLooping = true }
+                            start()
+                        }
+                    },
+                    update = { view ->
+                        if (playingVideo && !view.isPlaying) {
+                            view.start()
+                        } else if (!playingVideo && view.isPlaying) {
+                            view.pause()
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.25f),
-                            0.65f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = 0.45f),
-                        ),
-                    ),
-            )
-
-            // Top overlay controls
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .safeDrawingPadding()
-                    .padding(horizontal = DayFramesTheme.spacing.space20, vertical = 8.dp),
-            ) {
-                if (editing) {
-                    DaylineIconCircleButton(
-                        icon = R.drawable.ic_dl_chevron_left,
-                        contentDescription = stringResource(R.string.close),
-                        onClick = { if (!saving) onBack() },
-                        modifier = Modifier.align(Alignment.CenterStart),
-                    )
-                    Text(
-                        text = stringResource(R.string.dayline_edit_moment),
-                        style = typography.headline,
-                        color = colors.textPrimary,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                } else {
-                    DaylineGlassCard(
-                        shape = CircleShape,
-                        containerColor = colors.bgScrim,
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .height(40.dp)
-                            .clickable(enabled = !saving, role = Role.Button, onClick = onBack),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.height(40.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_dl_retake),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = colors.textPrimary,
-                            )
-                            Text(
-                                text = stringResource(R.string.dayline_retake),
-                                style = typography.calloutMedium,
-                                color = colors.textPrimary,
-                            )
-                        }
-                    }
-                }
-
-                if (photo.isVideo) {
-                    DaylineGlassCard(
-                        shape = CircleShape,
-                        containerColor = colors.bgScrim,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .height(28.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.height(28.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_dl_video),
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = colors.textPrimary,
-                            )
-                            Text(
-                                text = formatVideoDuration(photo.durationMs),
-                                style = typography.badge,
-                                color = colors.textPrimary,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (photo.isVideo) {
+            if (!fitPhoto) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(colors.bgScrim)
-                        .border(1.dp, colors.strokeHairline, CircleShape)
-                        .clickable { playingVideo = !playingVideo },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(if (playingVideo) R.drawable.ic_dl_pause else R.drawable.ic_dl_play),
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                        tint = colors.textPrimary,
-                    )
-                }
-            }
-
-            // Save failed floating banner (13D)
-            AnimatedVisibility(
-                visible = failed,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .safeDrawingPadding()
-                    .padding(top = 56.dp, start = 20.dp, end = 20.dp),
-                enter = fadeIn() + slideInVertically { -it / 3 },
-                exit = fadeOut(),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.bgCard,
-                    border = BorderStroke(1.dp, colors.statusDanger.copy(alpha = 0.75f)),
-                    shadowElevation = 10.dp,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_dl_alert),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = colors.statusDanger,
-                        )
-                        Text(
-                            text = stringResource(R.string.dayline_save_error_banner),
-                            style = typography.footnote,
-                            color = colors.textPrimary,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Surface(
-                            onClick = { if (!saving) onSave(caption.trim(), place.trim(), mood) },
-                            shape = CircleShape,
-                            color = colors.accentAmber,
-                            modifier = Modifier.height(30.dp),
-                        ) {
-                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = stringResource(R.string.dayline_retry),
-                                    style = typography.sectionLabel,
-                                    color = colors.textOnLight,
-                                )
-                            }
-                        }
-                    }
-                }
+                    Modifier
+                        .matchParentSize()
+                        .topAmbientGlow(strength = 0.12f),
+                )
             }
         }
 
-        // Lower ~58% Sheet
-        Surface(
-            shape = RoundedCornerShape(topStart = DayFramesTheme.radii.lg, topEnd = DayFramesTheme.radii.lg),
-            color = colors.bgRaised,
-            border = BorderStroke(1.dp, colors.strokeHairline),
+        // Top controls: Retake (review) or back + "Edit moment" (edit).
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = maxHeight * 0.56f, max = maxHeight * 0.72f)
-                .align(Alignment.BottomCenter)
-                .imePadding(),
+                .statusBarsPadding()
+                .height(topBarHeight)
+                .padding(horizontal = DayFramesTheme.spacing.space20),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = DayFramesTheme.spacing.space20),
-            ) {
-                Box(
+            if (editing) {
+                DaylineIconCircleButton(
+                    icon = R.drawable.ic_dl_chevron_left,
+                    contentDescription = stringResource(R.string.review_back),
+                    onClick = { if (!saving) onBack() },
+                    size = 44.dp,
+                    iconSize = 22.dp,
+                    enabled = !saving,
+                    hazeState = haze,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
+                Text(
+                    text = stringResource(R.string.dayline_edit_moment),
+                    style = typography.headline,
+                    color = colors.textPrimary,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            } else {
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 12.dp),
-                    contentAlignment = Alignment.Center,
+                        .align(Alignment.CenterStart)
+                        .height(40.dp)
+                        .daylineGlass(CircleShape, DaylineGlassStyle.OverMedia, haze)
+                        .clickable(enabled = !saving, role = Role.Button, onClick = onBack)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Spacer(
-                        modifier = Modifier
-                            .size(width = 36.dp, height = 4.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.25f)),
+                    Icon(
+                        painter = painterResource(R.drawable.ic_dl_retake),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = colors.textPrimary,
                     )
-                }
-
-                AnimatedContent(
-                    targetState = pickingPlace,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "ReviewSheetMode",
-                ) { showPlacePicker ->
-                    if (showPlacePicker) {
-                        PlacePickerSheetContent(
-                            currentPlace = place,
-                            detectedPlace = detectedPlace,
-                            recentPlaces = recentPlaces,
-                            onSelectPlace = { chosen ->
-                                place = chosen
-                                placeMode = if (chosen.isBlank()) PlaceActionMode.Hide else PlaceActionMode.UseCurrent
-                                locationFailed = false
-                                pickingPlace = false
-                            },
-                            onDone = { pickingPlace = false },
-                        )
-                    } else {
-                        ReviewDetailsSheetContent(
-                            editing = editing,
-                            subtitleMeta = subtitleMeta,
-                            caption = caption,
-                            onCaptionChange = { caption = it.take(80) },
-                            place = place,
-                            placeMode = placeMode,
-                            locationFailed = locationFailed,
-                            onPlaceChange = { place = it },
-                            onOpenPlacePicker = { pickingPlace = true },
-                            onSelectPlaceAction = { action ->
-                                placeMode = action
-                                when (action) {
-                                    PlaceActionMode.UseCurrent -> {
-                                        val candidate = detectedPlace ?: photo.location
-                                        if (!candidate.isNullOrBlank()) {
-                                            place = candidate
-                                            locationFailed = false
-                                        } else {
-                                            locationFailed = true
-                                        }
-                                    }
-                                    PlaceActionMode.PickOnMap -> {
-                                        locationFailed = false
-                                        pickingPlace = true
-                                    }
-                                    PlaceActionMode.Hide -> {
-                                        place = ""
-                                        locationFailed = false
-                                    }
-                                }
-                            },
-                            mood = mood,
-                            onMoodChange = { chosen -> mood = if (mood == chosen.name) null else chosen.name },
-                            saving = saving,
-                            failed = failed,
-                            onClose = onBack,
-                            onPrimarySave = { onSave(caption.trim(), place.trim(), mood) },
-                            onSkipDetails = { onSave("", "", null) },
-                            onDelete = onDelete,
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.dayline_retake),
+                        style = typography.calloutMedium,
+                        color = colors.textPrimary,
+                    )
                 }
             }
         }
+
+        if (photo.isVideo) {
+            // "▶ 0:08" duration badge (Figma Video badge 72x32, 8 pt from the right edge).
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = topBarHeight, end = 8.dp)
+                    .height(32.dp)
+                    .daylineGlass(CircleShape, DaylineGlassStyle.OverMedia, haze)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_dl_video),
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = colors.textPrimary,
+                )
+                Text(
+                    text = formatVideoDuration(photo.durationMs),
+                    style = typography.badge,
+                    color = colors.textPrimary,
+                )
+            }
+
+            // 72 pt play / pause glass button (Figma Play at y = 220).
+            val playInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 166.dp)
+                    .size(72.dp)
+                    .pressScale(playInteraction, pressedScale = 0.92f)
+                    .daylineGlass(CircleShape, DaylineGlassStyle.OverMedia, haze)
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = ripple(color = colors.textPrimary),
+                        role = Role.Button,
+                        onClickLabel = stringResource(
+                            if (playingVideo) R.string.review_pause_video else R.string.review_play_video,
+                        ),
+                    ) {
+                        videoStarted = true
+                        playingVideo = !playingVideo
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(if (playingVideo) R.drawable.ic_dl_pause else R.drawable.ic_dl_play),
+                    contentDescription = stringResource(
+                        if (playingVideo) R.string.review_pause_video else R.string.review_play_video,
+                    ),
+                    modifier = Modifier.size(28.dp),
+                    tint = colors.textPrimary,
+                )
+            }
+        }
+
+        if (!showingDetails) FlowRow(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.55f to Color.Black.copy(alpha = 0.60f),
+                        1f to Color.Black.copy(alpha = 0.90f),
+                    ),
+                )
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 16.dp),
+            maxItemsInEachRow = if (actionsSideBySide) 2 else 1,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(ReviewActionGap),
+        ) {
+            DaylinePillButton(
+                label = stringResource(if (failed) R.string.dayline_try_again else R.string.dayline_save_now),
+                onClick = ::save,
+                style = DaylinePillStyle.Amber,
+                loading = saving,
+                loadingLabel = stringResource(R.string.dayline_saving_dots),
+                modifier = Modifier.weight(1f).height(ReviewActionHeight),
+            )
+            DaylinePillButton(
+                label = stringResource(R.string.dayline_add_caption),
+                onClick = { detailsOpen = true },
+                style = DaylinePillStyle.Glass,
+                enabled = !saving,
+                leadingIcon = R.drawable.ic_dl_pencil,
+                modifier = Modifier.weight(1f).height(ReviewActionHeight),
+            )
+        }
+
+        // Bottom sheet (Figma Sheet / Add to today, Sheet / Place picker, Sheet / Edit moment).
+        val sheetShape = RoundedCornerShape(topStart = DayFramesTheme.radii.xl, topEnd = DayFramesTheme.radii.xl)
+        if (showingDetails) Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .heightIn(max = (maxHeight - 110.dp).coerceAtLeast(320.dp))
+                .dropShadow(sheetShape, Color.Black.copy(alpha = 0.45f), offsetY = 12.dp, blur = 32.dp)
+                .clip(sheetShape)
+                .background(colors.bgRaised)
+                .border(1.dp, colors.strokeHairline, sheetShape)
+                .topInnerHighlight(colors.glassInnerHighlight, sheetShape)
+                // Swallow taps so they never reach the media underneath.
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(start = 20.dp, end = 20.dp, top = 9.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Grabber 36 x 5, white
+            Spacer(
+                modifier = Modifier
+                    .size(width = 36.dp, height = 5.dp)
+                    .clip(CircleShape)
+                    .background(colors.textPrimary),
+            )
+
+            AnimatedContent(
+                targetState = pickingPlace,
+                transitionSpec = {
+                    if (animated) {
+                        fadeIn() togetherWith fadeOut()
+                    } else {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    }
+                },
+                label = "ReviewSheetMode",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+            ) { showPlacePicker ->
+                if (showPlacePicker) {
+                    PlacePickerSheetContent(
+                        currentPlace = place,
+                        detectedPlace = detectedPlace,
+                        recentPlaces = recentPlaces,
+                        onSelectPlace = { chosen ->
+                            place = chosen
+                            placeMode = if (chosen.isBlank()) PlaceActionMode.Hide else PlaceActionMode.UseCurrent
+                            locationFailed = false
+                            pickingPlace = false
+                        },
+                        onDone = { pickingPlace = false },
+                    )
+                } else {
+                    ReviewDetailsSheetContent(
+                        editing = editing,
+                        subtitleMeta = subtitleMeta,
+                        caption = caption,
+                        onCaptionChange = { caption = it.take(80) },
+                        place = place,
+                        placeMode = placeMode,
+                        locationFailed = locationFailed,
+                        onPlaceChange = { place = it },
+                        onOpenPlacePicker = { pickingPlace = true },
+                        onSelectPlaceAction = { action ->
+                            placeMode = action
+                            when (action) {
+                                PlaceActionMode.UseCurrent -> {
+                                    val candidate = detectedPlace ?: photo.location
+                                    if (!candidate.isNullOrBlank()) {
+                                        place = candidate
+                                        locationFailed = false
+                                    } else {
+                                        locationFailed = true
+                                    }
+                                }
+                                PlaceActionMode.PickOnMap -> {
+                                    locationFailed = false
+                                    pickingPlace = true
+                                }
+                                PlaceActionMode.Hide -> {
+                                    place = ""
+                                    locationFailed = false
+                                }
+                            }
+                        },
+                        mood = mood,
+                        onMoodChange = { chosen -> mood = if (mood == chosen.name) null else chosen.name },
+                        saving = saving,
+                        failed = failed,
+                        onClose = { if (editing) onBack() else detailsOpen = false },
+                        onPrimarySave = ::save,
+                        onDelete = onDelete,
+                    )
+                }
+            }
+        }
+
+        // 13D · "Couldn't save. Try again." toast with Retry, under the top controls.
+        AnimatedVisibility(
+            visible = failed,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = ReviewControlsHeight, start = 20.dp, end = 20.dp),
+            enter = if (animated) fadeIn() + slideInVertically { -it / 3 } else EnterTransition.None,
+            exit = if (animated) fadeOut() else ExitTransition.None,
+        ) {
+            SaveFailedToast(
+                enabled = !saving,
+                onRetry = ::save,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SaveFailedToast(
+    enabled: Boolean,
+    onRetry: () -> Unit,
+) {
+    val colors = DayFramesTheme.colors
+    Row(
+        modifier = Modifier
+            .height(52.dp)
+            .dropShadow(CircleShape, Color.Black.copy(alpha = 0.45f), offsetY = 12.dp, blur = 32.dp)
+            .clip(CircleShape)
+            .background(colors.bgCard)
+            .border(1.dp, colors.statusDanger, CircleShape)
+            .topInnerHighlight(colors.glassInnerHighlight, CircleShape)
+            .padding(start = 14.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_dl_alert),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = colors.statusDanger,
+        )
+        Text(
+            text = stringResource(R.string.dayline_save_error_banner),
+            style = DayFramesTheme.typography.calloutMedium,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        DaylinePillButton(
+            label = stringResource(R.string.dayline_retry),
+            onClick = onRetry,
+            style = DaylinePillStyle.Amber,
+            enabled = enabled,
+        )
     }
 }
 
@@ -492,7 +618,6 @@ private fun ReviewDetailsSheetContent(
     failed: Boolean,
     onClose: () -> Unit,
     onPrimarySave: () -> Unit,
-    onSkipDetails: () -> Unit,
     onDelete: (() -> Unit)?,
 ) {
     val colors = DayFramesTheme.colors
@@ -503,16 +628,18 @@ private fun ReviewDetailsSheetContent(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(bottom = DayFramesTheme.spacing.space16),
-        verticalArrangement = Arrangement.spacedBy(DayFramesTheme.spacing.space16),
+            .padding(top = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Sheet header
+        // Header: title + date meta, 32 pt close
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = stringResource(if (editing) R.string.dayline_edit_moment else R.string.dayline_add_to_today),
                     style = typography.displayTitle2,
@@ -520,215 +647,113 @@ private fun ReviewDetailsSheetContent(
                 )
                 Text(
                     text = subtitleMeta,
-                    style = typography.footnote,
-                    color = colors.textSecondary,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(colors.bgGlassStrong)
-                    .clickable(enabled = !saving, role = Role.Button, onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_dl_close),
-                    contentDescription = stringResource(R.string.close),
-                    modifier = Modifier.size(16.dp),
-                    tint = colors.textSecondary,
-                )
-            }
-        }
-
-        // Caption field with 0/80 counter
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = colors.bgCard,
-            border = BorderStroke(1.dp, colors.strokeHairline),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    if (caption.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.dayline_caption_placeholder),
-                            style = typography.body,
-                            color = colors.textTertiary,
-                        )
-                    }
-                    BasicTextField(
-                        value = caption,
-                        onValueChange = onCaptionChange,
-                        enabled = !saving,
-                        singleLine = true,
-                        textStyle = typography.body.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.accentAmber),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Text(
-                    text = "${caption.length}/80",
                     style = typography.timestamp,
                     color = colors.textTertiary,
                 )
             }
+            SheetCloseButton(enabled = !saving, onClick = onClose)
         }
 
-        // Location section (Normal card OR Location error card 6C)
+        // Caption text field with x/80 counter
+        SheetTextField(
+            value = caption,
+            onValueChange = onCaptionChange,
+            placeholder = stringResource(R.string.dayline_caption_placeholder),
+            enabled = !saving,
+            capitalization = KeyboardCapitalization.Sentences,
+            onDone = { focusManager.clearFocus() },
+            counter = "${caption.length}/80",
+        )
+
         if (locationFailed) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = colors.statusDanger,
-                modifier = Modifier.fillMaxWidth(),
+            // 6C · Location error card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.statusDanger)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_dl_alert),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = colors.textPrimary,
-                        )
-                        Text(
-                            text = stringResource(R.string.dayline_location_error_title),
-                            style = typography.headline,
-                            color = colors.textPrimary,
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.dayline_location_error_body),
-                        style = typography.footnote,
-                        color = colors.textPrimary.copy(alpha = 0.88f),
+                    Icon(
+                        painter = painterResource(R.drawable.ic_dl_alert),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = colors.textPrimary,
                     )
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.bgCard,
-                        border = BorderStroke(1.5.dp, colors.accentAmber),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                            if (place.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.dayline_type_a_place),
-                                    style = typography.callout,
-                                    color = colors.textTertiary,
-                                )
-                            }
-                            BasicTextField(
-                                value = place,
-                                onValueChange = onPlaceChange,
-                                enabled = !saving,
-                                singleLine = true,
-                                textStyle = typography.callout.copy(color = colors.textPrimary),
-                                cursorBrush = SolidColor(colors.accentAmber),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
+                    Text(
+                        text = stringResource(R.string.dayline_location_error_title),
+                        style = typography.headline,
+                        color = colors.textPrimary,
+                    )
                 }
+                Text(
+                    text = stringResource(R.string.dayline_location_error_body),
+                    style = typography.footnote,
+                    color = colors.textSecondary,
+                )
+                SheetTextField(
+                    value = place,
+                    onValueChange = onPlaceChange,
+                    placeholder = stringResource(R.string.dayline_type_a_place),
+                    enabled = !saving,
+                    capitalization = KeyboardCapitalization.Words,
+                    onDone = { focusManager.clearFocus() },
+                    counter = null,
+                    alwaysHighlighted = true,
+                )
             }
         } else {
-            Surface(
-                onClick = onOpenPlacePicker,
+            // Location row
+            LocationRow(
+                place = place,
+                subtitle = when {
+                    placeMode == PlaceActionMode.Hide || place.isBlank() ->
+                        stringResource(R.string.dayline_hide_place_sub)
+                    editing -> stringResource(R.string.dayline_place_saved)
+                    else -> stringResource(R.string.dayline_place_from_phone)
+                },
                 enabled = !saving,
-                shape = RoundedCornerShape(16.dp),
-                color = colors.bgCard,
-                border = BorderStroke(1.dp, colors.strokeHairline),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_dl_pin),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (place.isNotBlank()) colors.accentAmber else colors.textTertiary,
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = place.ifBlank { stringResource(R.string.add_location) },
-                            style = typography.calloutMedium,
-                            color = if (place.isNotBlank()) colors.textPrimary else colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = when {
-                                placeMode == PlaceActionMode.Hide || place.isBlank() ->
-                                    stringResource(R.string.dayline_hide_place_sub)
-                                editing -> stringResource(R.string.dayline_place_saved)
-                                else -> stringResource(R.string.dayline_place_from_phone)
-                            },
-                            style = typography.timestamp,
-                            color = colors.textTertiary,
-                        )
-                    }
-                    Icon(
-                        painter = painterResource(R.drawable.ic_dl_chevron_right),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = colors.textTertiary,
-                    )
-                }
-            }
+                onClick = onOpenPlacePicker,
+            )
 
-            // Place quick-action chips (6A)
+            // Place actions (6A)
             if (!editing) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(DayFramesTheme.spacing.space8),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val useSelected = placeMode == PlaceActionMode.UseCurrent && place.isNotBlank()
                     PlaceQuickChip(
                         label = stringResource(R.string.dayline_use_this_place),
-                        selected = placeMode == PlaceActionMode.UseCurrent && place.isNotBlank(),
-                        showCheck = placeMode == PlaceActionMode.UseCurrent && place.isNotBlank(),
+                        selected = useSelected,
+                        showCheck = useSelected,
+                        enabled = !saving,
                         onClick = { onSelectPlaceAction(PlaceActionMode.UseCurrent) },
                     )
                     PlaceQuickChip(
                         label = stringResource(R.string.dayline_pick_on_map),
                         selected = placeMode == PlaceActionMode.PickOnMap,
                         showCheck = false,
+                        enabled = !saving,
                         onClick = { onSelectPlaceAction(PlaceActionMode.PickOnMap) },
                     )
                     PlaceQuickChip(
                         label = stringResource(R.string.dayline_hide_place),
                         selected = placeMode == PlaceActionMode.Hide,
                         showCheck = false,
+                        enabled = !saving,
                         onClick = { onSelectPlaceAction(PlaceActionMode.Hide) },
                     )
                 }
             }
         }
 
-        // Mood picker row (8 moods)
+        // Mood
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -737,8 +762,8 @@ private fun ReviewDetailsSheetContent(
             ) {
                 Text(
                     text = stringResource(R.string.mood_heading),
-                    style = typography.calloutMedium,
-                    color = colors.textPrimary,
+                    style = typography.sectionLabel,
+                    color = colors.textSecondary,
                 )
                 Text(
                     text = stringResource(R.string.dayline_mood_subtitle),
@@ -748,36 +773,16 @@ private fun ReviewDetailsSheetContent(
             }
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 MemoryMood.entries.forEach { item ->
-                    val selected = mood.equals(item.name, ignoreCase = true)
-                    val interaction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .pressScale(interaction, pressedScale = 0.90f, enabled = !saving)
-                            .clip(CircleShape)
-                            .background(if (selected) colors.accentAmberSoft else colors.bgCard)
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) colors.accentAmber else colors.strokeHairline,
-                                shape = CircleShape,
-                            )
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = ripple(color = colors.textPrimary),
-                                enabled = !saving,
-                                role = Role.Button,
-                                onClick = { onMoodChange(item) },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(text = item.emoji, fontSize = 19.sp)
-                    }
+                    MoodChoiceChip(
+                        mood = item,
+                        selected = mood.equals(item.name, ignoreCase = true),
+                        enabled = !saving,
+                        onClick = { onMoodChange(item) },
+                    )
                 }
             }
 
@@ -791,7 +796,7 @@ private fun ReviewDetailsSheetContent(
             }
         }
 
-        // Primary CTA
+        // Primary CTA: Save to today (amber) / Save changes (white) / Try again; spinner while saving (13C)
         DaylinePillButton(
             label = when {
                 failed -> stringResource(R.string.dayline_try_again)
@@ -805,62 +810,275 @@ private fun ReviewDetailsSheetContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        // Secondary action
         if (editing && onDelete != null) {
-            DaylinePillButton(
+            SheetTextButton(
                 label = stringResource(R.string.dayline_delete_moment),
+                color = colors.statusDanger,
+                enabled = !saving,
                 onClick = onDelete,
-                style = DaylinePillStyle.Text,
-                enabled = !saving,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else if (!editing) {
-            DaylinePillButton(
-                label = stringResource(R.string.dayline_skip_details),
-                onClick = onSkipDetails,
-                style = DaylinePillStyle.Text,
-                enabled = !saving,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
 }
 
 @Composable
-private fun PlaceQuickChip(
-    label: String,
-    selected: Boolean,
-    showCheck: Boolean,
+private fun SheetCloseButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = DayFramesTheme.colors
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(colors.bgGlassStrong)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_dl_close),
+            contentDescription = stringResource(R.string.close),
+            modifier = Modifier.size(16.dp),
+            tint = colors.textSecondary,
+        )
+    }
+}
+
+/** Figma Text Field: 52 pt, #1C1C1F, radius 16, hairline; focused = amber stroke + amber caret. */
+@Composable
+private fun SheetTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    enabled: Boolean,
+    capitalization: KeyboardCapitalization,
+    onDone: () -> Unit,
+    counter: String?,
+    alwaysHighlighted: Boolean = false,
+) {
+    val colors = DayFramesTheme.colors
+    val typography = DayFramesTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(shape)
+            .background(colors.bgCard)
+            .border(
+                1.dp,
+                if (focused || alwaysHighlighted) colors.accentAmber else colors.strokeHairline,
+                shape,
+            )
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = typography.body,
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                singleLine = true,
+                interactionSource = interaction,
+                textStyle = typography.body.copy(color = colors.textPrimary),
+                cursorBrush = SolidColor(colors.accentAmber),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = capitalization,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { onDone() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (counter != null) {
+            Text(
+                text = counter,
+                style = typography.timestamp,
+                color = colors.textTertiary,
+            )
+        }
+    }
+}
+
+/** Figma Location Row: 56 pt, #1C1C1F, radius 16, amber pin, title + source, chevron. */
+@Composable
+private fun LocationRow(
+    place: String,
+    subtitle: String,
+    enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (selected) colors.accentAmberSoft else colors.bgCard,
-        border = BorderStroke(1.dp, if (selected) colors.accentAmber else colors.strokeHairline),
-        modifier = Modifier.height(34.dp),
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(shape)
+            .background(colors.bgCard)
+            .border(1.dp, colors.strokeHairline, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Icon(
+            painter = painterResource(R.drawable.ic_dl_pin),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = if (place.isNotBlank()) colors.accentAmber else colors.textTertiary,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (showCheck) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_dl_check),
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = colors.accentAmber,
-                )
-            }
             Text(
-                text = label,
-                style = typography.footnote,
-                color = if (selected) colors.accentAmber else colors.textPrimary,
+                text = place.ifBlank { stringResource(R.string.add_location) },
+                style = typography.calloutMedium,
+                color = if (place.isNotBlank()) colors.textPrimary else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = typography.timestamp,
+                color = colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+        Icon(
+            painter = painterResource(R.drawable.ic_dl_chevron_right),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = colors.textSecondary,
+        )
+    }
+}
+
+/** Place action chip: 32 pt glass pill; selected = amber 20% fill + amber stroke + check. */
+@Composable
+private fun PlaceQuickChip(
+    label: String,
+    selected: Boolean,
+    showCheck: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = DayFramesTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .height(32.dp)
+            .pressScale(interaction, pressedScale = 0.96f, enabled = enabled)
+            .daylineGlass(
+                shape = CircleShape,
+                style = DaylineGlassStyle.Card,
+                fill = if (selected) colors.accentAmberSoft else DaylineGlassStyle.Card.fill,
+                borderColor = if (selected) colors.accentAmber else colors.strokeHairline,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = colors.textPrimary),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (showCheck) {
+            Icon(
+                painter = painterResource(R.drawable.ic_dl_check),
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = colors.accentAmber,
+            )
+        }
+        Text(
+            text = label,
+            style = DayFramesTheme.typography.sectionLabel,
+            color = colors.textPrimary,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Mood Chip (Choice, 40 pt in the sheet): glass circle; selected = amber 20% + amber ring. */
+@Composable
+private fun MoodChoiceChip(
+    mood: MemoryMood,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = DayFramesTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .pressScale(interaction, pressedScale = 0.90f, enabled = enabled)
+            .daylineGlass(
+                shape = CircleShape,
+                style = DaylineGlassStyle.Card,
+                fill = if (selected) colors.accentAmberSoft else DaylineGlassStyle.Card.fill,
+                borderColor = if (selected) Color.Transparent else colors.strokeHairline,
+            )
+            .then(if (selected) Modifier.border(1.5.dp, colors.accentAmber, CircleShape) else Modifier)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = colors.textPrimary),
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = stringResource(mood.label),
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = mood.emoji, fontSize = 18.5.sp)
+    }
+}
+
+/** Figma Pill Button / Text: 40 pt, Medium 15, custom colour (secondary grey or danger red). */
+@Composable
+private fun SheetTextButton(
+    label: String,
+    color: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = DayFramesTheme.typography.calloutMedium,
+            color = if (enabled) color else color.copy(alpha = 0.5f),
+            maxLines = 1,
+        )
     }
 }
 
@@ -887,18 +1105,20 @@ private fun PlacePickerSheetContent(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(bottom = DayFramesTheme.spacing.space20),
-        verticalArrangement = Arrangement.spacedBy(DayFramesTheme.spacing.space12),
+            .padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = stringResource(R.string.dayline_place_title),
                 style = typography.displayTitle2,
                 color = colors.textPrimary,
+                modifier = Modifier.weight(1f),
             )
             DaylinePillButton(
                 label = stringResource(R.string.done),
@@ -909,68 +1129,63 @@ private fun PlacePickerSheetContent(
             )
         }
 
-        // Search input
-        Surface(
-            shape = CircleShape,
-            color = colors.bgCard,
-            border = BorderStroke(1.dp, colors.strokeHairline),
+        // Search Field: 44 pt glass pill
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .height(44.dp)
+                .daylineGlass(CircleShape, DaylineGlassStyle.Card)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Icon(
+                painter = painterResource(R.drawable.ic_dl_search),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.textSecondary,
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_dl_search),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colors.textTertiary,
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.dayline_search_places),
-                            style = typography.callout,
-                            color = colors.textTertiary,
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = {
-                            query = it
-                            enteringCustom = true
-                        },
-                        singleLine = true,
-                        textStyle = typography.callout.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.accentAmber),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Words,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = { if (query.isNotBlank()) onSelectPlace(query.trim()) },
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
+                if (query.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.dayline_search_places),
+                        style = typography.callout,
+                        color = colors.textTertiary,
                     )
                 }
-                Icon(
-                    painter = painterResource(R.drawable.ic_dl_filter),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colors.textTertiary,
+                BasicTextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        enteringCustom = true
+                    },
+                    singleLine = true,
+                    textStyle = typography.callout.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.accentAmber),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (query.isNotBlank()) onSelectPlace(query.trim()) },
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
+            Icon(
+                painter = painterResource(R.drawable.ic_dl_filter),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.textSecondary,
+            )
         }
 
         if (query.isNotBlank()) {
             PlacePickerRow(
                 icon = R.drawable.ic_dl_pin,
-                iconTint = colors.accentAmber,
                 title = query.trim(),
                 subtitle = stringResource(R.string.dayline_use_this_place),
                 selected = false,
@@ -980,14 +1195,9 @@ private fun PlacePickerSheetContent(
 
         val activePlace = currentPlace.ifBlank { detectedPlace.orEmpty() }
         if (activePlace.isNotBlank()) {
-            Text(
-                text = stringResource(R.string.dayline_section_current),
-                style = typography.caps,
-                color = colors.textTertiary,
-            )
+            PickerSectionLabel(stringResource(R.string.dayline_section_current))
             PlacePickerRow(
                 icon = R.drawable.ic_dl_location,
-                iconTint = colors.accentAmber,
                 title = activePlace,
                 subtitle = stringResource(R.string.dayline_place_from_phone),
                 selected = currentPlace == activePlace,
@@ -995,18 +1205,13 @@ private fun PlacePickerSheetContent(
             )
         }
 
-        Text(
-            text = stringResource(R.string.dayline_section_recent),
-            style = typography.caps,
-            color = colors.textTertiary,
-        )
+        PickerSectionLabel(stringResource(R.string.dayline_section_recent))
 
         filteredRecent.take(5).forEach { recent ->
             PlacePickerRow(
                 icon = R.drawable.ic_dl_pin,
-                iconTint = colors.textPrimary,
                 title = recent,
-                subtitle = stringResource(R.string.dayline_place_saved),
+                subtitle = stringResource(R.string.review_place_recent_sub),
                 selected = currentPlace == recent,
                 onClick = { onSelectPlace(recent) },
             )
@@ -1014,18 +1219,14 @@ private fun PlacePickerSheetContent(
 
         PlacePickerRow(
             icon = R.drawable.ic_dl_map,
-            iconTint = colors.textPrimary,
             title = stringResource(R.string.dayline_pick_on_map),
             subtitle = stringResource(R.string.dayline_pick_on_map_sub),
             selected = false,
             onClick = { enteringCustom = true },
         )
 
-        HorizontalDivider(thickness = 1.dp, color = colors.strokeHairline)
-
         PlacePickerRow(
             icon = R.drawable.ic_dl_eye_off,
-            iconTint = colors.textSecondary,
             title = stringResource(R.string.dayline_hide_place),
             subtitle = stringResource(R.string.dayline_hide_place_sub),
             selected = currentPlace.isBlank(),
@@ -1035,9 +1236,20 @@ private fun PlacePickerSheetContent(
 }
 
 @Composable
+private fun PickerSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = DayFramesTheme.typography.caps,
+        color = DayFramesTheme.colors.textTertiary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** Figma "Place / …" row: 56 pt, 36 pt white-12% icon tile, title + meta, check or chevron. */
+@Composable
 private fun PlacePickerRow(
     @DrawableRes icon: Int,
-    iconTint: Color,
     title: String,
     subtitle: String,
     selected: Boolean,
@@ -1048,9 +1260,10 @@ private fun PlacePickerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(56.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1058,14 +1271,14 @@ private fun PlacePickerRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(colors.bgCard),
+                .background(colors.bgGlassStrong),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
-                tint = iconTint,
+                tint = colors.textPrimary,
             )
         }
         Column(
@@ -1087,12 +1300,23 @@ private fun PlacePickerRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(
-            painter = painterResource(if (selected) R.drawable.ic_dl_check else R.drawable.ic_dl_chevron_right),
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = if (selected) colors.accentAmber else colors.textTertiary,
-        )
+        if (selected) {
+            Icon(
+                painter = painterResource(R.drawable.ic_dl_check),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.accentAmber,
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_dl_chevron_right),
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(horizontal = 1.dp)
+                    .size(16.dp),
+                tint = colors.textTertiary,
+            )
+        }
     }
 }
 

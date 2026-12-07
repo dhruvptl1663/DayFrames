@@ -102,11 +102,14 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.dayframes.R
 import com.example.dayframes.ui.camera.MemoryReview
 import com.example.dayframes.ui.components.DaylineGlassCard
+import com.example.dayframes.ui.components.DaylineGlassStyle
 import com.example.dayframes.ui.components.DaylineIconCircleButton
 import com.example.dayframes.ui.components.DaylinePillButton
 import com.example.dayframes.ui.components.DaylinePillStyle
 import com.example.dayframes.ui.components.resolveMoodDisplay
 import com.example.dayframes.ui.theme.DayFramesTheme
+import com.example.dayframes.ui.theme.ambientScreenBackground
+import com.example.dayframes.ui.theme.topAmbientGlow
 import com.example.dayframes.ui.theme.InterFont
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -313,7 +316,7 @@ internal fun MemoryDetail(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .ambientScreenBackground(baseColor = Color.Black)
             .clickable(
                 interactionSource = tapInteraction,
                 indication = null,
@@ -381,7 +384,8 @@ internal fun MemoryDetail(
                     Brush.verticalGradient(
                         listOf(Color.Black.copy(alpha = 0.48f), Color.Transparent),
                     ),
-                ),
+                )
+                .topAmbientGlow(strength = 0.16f),
         )
 
         val overlayAlpha = progress.value * chromeAlpha
@@ -464,7 +468,7 @@ internal fun MemoryDetail(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(top = 58.dp, end = 16.dp),
             ) {
-                ViewerOverflowMenu(
+                MemoryOverflowMenu(
                     pinned = photo.pinned,
                     onEdit = {
                         menuOpen = false
@@ -499,6 +503,7 @@ internal fun MemoryDetail(
                 DaylineGlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
+                    style = DaylineGlassStyle.Bar,
                 ) {
                     Column(
                         modifier = Modifier
@@ -647,7 +652,7 @@ internal fun MemoryDetail(
 }
 
 @Composable
-private fun ViewerOverflowMenu(
+internal fun MemoryOverflowMenu(
     pinned: Boolean,
     onEdit: () -> Unit,
     onTogglePin: () -> Unit,

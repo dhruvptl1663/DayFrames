@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -267,8 +268,16 @@ private fun HeroMemoryPost(
                 .fillMaxWidth()
                 .aspectRatio(0.90f)
                 .pressScale(cardInteraction, pressedScale = 0.98f)
+                .shadow(
+                    elevation = 12.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.55f),
+                    spotColor = Color.Black.copy(alpha = 0.55f),
+                )
                 .clip(shape)
                 .background(colors.homeCard)
+                .border(1.dp, colors.homeCardBorder, shape)
                 .focusRequester(focus)
                 .clickable(
                     interactionSource = cardInteraction,

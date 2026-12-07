@@ -1,6 +1,9 @@
 package com.example.dayframes.ui.camera
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.drawWithContent
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,9 +23,13 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
+import androidx.camera.view.video.AudioConfig
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -42,9 +49,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +72,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +88,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,11 +120,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.dayframes.R
 import com.example.dayframes.ui.components.JournalCta
 import com.example.dayframes.ui.home.animateMotionColor
+import com.example.dayframes.ui.home.formatVideoDuration
 import com.example.dayframes.ui.home.motionEnabled
 import com.example.dayframes.ui.home.pressScale
-import com.example.dayframes.ui.theme.topRedGradient
+import com.example.dayframes.ui.onboarding.OnboardingPreferences
+import com.example.dayframes.ui.theme.DayFramesTheme
+import com.example.dayframes.ui.theme.ambientScreenBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -125,6 +138,7 @@ import java.nio.file.StandardCopyOption
 import java.time.OffsetDateTime
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -162,31 +176,54 @@ internal fun MemoryCamera(
     onRatioChange: (CameraAspectRatio) -> Unit,
     onClose: () -> Unit,
     onPhoto: (File, OffsetDateTime) -> Unit,
+    onVideo: (File, OffsetDateTime, Long) -> Unit = { _, _, _ -> },
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
+    val captureSettings = remember { OnboardingPreferences.loadSettings(context) }
     fun hasPermission() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    fun hasMicPermission() =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     var allowed by remember { mutableStateOf(hasPermission()) }
+    var micAllowed by remember { mutableStateOf(hasMicPermission()) }
     var requested by rememberSaveable { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        allowed = result[Manifest.permission.CAMERA] == true || hasPermission()
+        micAllowed = result[Manifest.permission.RECORD_AUDIO] == true || hasMicPermission()
+    }
     LaunchedEffect(Unit) {
         if (!allowed && !requested) {
             requested = true
-            permission.launch(Manifest.permission.CAMERA)
+            permission.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        } else if (allowed && captureSettings.cameraDefaultVideo && !micAllowed) {
+            permission.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
         }
     }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) allowed = hasPermission()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                allowed = hasPermission()
+                micAllowed = hasMicPermission()
+            }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     BackHandler(onBack = onClose)
-    Box(Modifier.fillMaxSize().background(Color.Black).topRedGradient(alpha = 0.22f).safeDrawingPadding()) {
+    Box(Modifier.fillMaxSize().ambientScreenBackground(baseColor = Color.Black).safeDrawingPadding()) {
         if (allowed) key(attempt) {
-            CameraViewfinder(ratio, onRatioChange, onPhoto, onRetry = { attempt++ })
+            CameraViewfinder(
+                ratio = ratio,
+                onRatioChange = onRatioChange,
+                onPhoto = onPhoto,
+                onVideo = onVideo,
+                videoPreferred = captureSettings.cameraDefaultVideo,
+                maxVideoSeconds = captureSettings.videoLengthSeconds.coerceIn(5, 15),
+                micAllowed = micAllowed,
+                onRequestMic = { permission.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) },
+                onRetry = { attempt++ },
+            )
         } else {
             val settings = requested && !ActivityCompat.shouldShowRequestPermissionRationale(
                 context as Activity,
@@ -204,7 +241,7 @@ internal fun MemoryCamera(
                             ),
                         )
                     } else {
-                        permission.launch(Manifest.permission.CAMERA)
+                        permission.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                     }
                 })
             }
@@ -245,6 +282,11 @@ private fun CameraViewfinder(
     ratio: CameraAspectRatio,
     onRatioChange: (CameraAspectRatio) -> Unit,
     onPhoto: (File, OffsetDateTime) -> Unit,
+    onVideo: (File, OffsetDateTime, Long) -> Unit,
+    videoPreferred: Boolean,
+    maxVideoSeconds: Int,
+    micAllowed: Boolean,
+    onRequestMic: () -> Unit = {},
     onRetry: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -258,7 +300,7 @@ private fun CameraViewfinder(
     }
     val controller = remember(context) {
         LifecycleCameraController(context).apply {
-            setEnabledUseCases(CameraController.IMAGE_CAPTURE)
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.VIDEO_CAPTURE)
             previewResolutionSelector = ratioSelector
             imageCaptureResolutionSelector = ratioSelector
         }
@@ -280,12 +322,18 @@ private fun CameraViewfinder(
     var countdown by remember { mutableIntStateOf(0) }
     var shooting by remember { mutableStateOf(false) }
     var captureError by remember { mutableStateOf(false) }
+    var videoMode by rememberSaveable { mutableStateOf(videoPreferred) }
+    var recording by remember { mutableStateOf(false) }
+    var recordingElapsedMs by remember { mutableLongStateOf(0L) }
     var switchTurns by remember { mutableIntStateOf(0) }
     val shutterFlash = remember { Animatable(0f) }
     val animated = motionEnabled()
     val captureRatio = remember { floatArrayOf(3f / 4f) }
     val currentOnPhoto by rememberUpdatedState(onPhoto)
+    val currentOnVideo by rememberUpdatedState(onVideo)
     val active = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val activeRecording = remember { AtomicReference<Recording?>(null) }
+    val maxVideoMs = maxVideoSeconds * 1000L
 
     DisposableEffect(owner, controller) {
         active.set(true)
@@ -315,6 +363,7 @@ private fun CameraViewfinder(
         }, executor)
         onDispose {
             active.set(false)
+            activeRecording.getAndSet(null)?.stop()
             owner.lifecycle.removeObserver(lifecycleObserver)
             preview.previewStreamState.removeObserver(streamObserver)
             controller.zoomState.removeObserver(zoomObserver)
@@ -323,8 +372,8 @@ private fun CameraViewfinder(
         }
     }
 
-    fun capture() {
-        if (!streaming || shooting || !active.get()) return
+    fun capturePhoto() {
+        if (!streaming || shooting || recording || !active.get()) return
         shooting = true
         captureError = false
         if (animated) {
@@ -379,15 +428,93 @@ private fun CameraViewfinder(
         }
     }
 
+    fun stopVideoRecording() {
+        activeRecording.getAndSet(null)?.stop()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startVideoRecording() {
+        if (!streaming || shooting || recording || !active.get()) return
+        captureError = false
+        val capturedAt = OffsetDateTime.now()
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "${UUID.randomUUID()}.mp4")
+        val options = FileOutputOptions.Builder(file).build()
+        val audio = if (micAllowed) AudioConfig.create(true) else AudioConfig.AUDIO_DISABLED
+        try {
+            recordingElapsedMs = 0L
+            recording = true
+            val session = controller.startRecording(options, audio, executor) { event ->
+                when (event) {
+                    is VideoRecordEvent.Status -> {
+                        recordingElapsedMs = event.recordingStats.recordedDurationNanos / 1_000_000L
+                    }
+                    is VideoRecordEvent.Finalize -> {
+                        activeRecording.set(null)
+                        recording = false
+                        recordingElapsedMs = 0L
+                        if (!active.get()) {
+                            file.delete()
+                            return@startRecording
+                        }
+                        if (event.hasError()) {
+                            file.delete()
+                            shooting = false
+                            captureError = true
+                        } else {
+                            val durationMs = event.recordingStats.recordedDurationNanos / 1_000_000L
+                            if (durationMs < 400L) {
+                                file.delete()
+                                captureError = true
+                            } else {
+                                currentOnVideo(file, capturedAt, durationMs)
+                            }
+                        }
+                    }
+                }
+            }
+            activeRecording.set(session)
+        } catch (_: Exception) {
+            file.delete()
+            recording = false
+            captureError = true
+        }
+    }
+
+    fun onShutter() {
+        if (videoMode) {
+            if (recording) stopVideoRecording() else startVideoRecording()
+        } else if (timer == 0) {
+            capturePhoto()
+        } else {
+            countdown = timer
+        }
+    }
+
     LaunchedEffect(countdown) {
         if (countdown > 0) {
             delay(1000)
-            if (countdown == 1) capture()
+            if (countdown == 1) capturePhoto()
             countdown--
         }
     }
 
-    val ready = streaming && !failed && !shooting && countdown == 0
+    LaunchedEffect(recording) {
+        if (!recording) return@LaunchedEffect
+        while (isActive && recording) {
+            delay(100)
+            if (recordingElapsedMs >= maxVideoMs) {
+                stopVideoRecording()
+                break
+            }
+        }
+    }
+
+    val ready = if (recording) {
+        streaming && !failed
+    } else {
+        streaming && !failed && !shooting && countdown == 0
+    }
     val info = controller.cameraInfo
     val range = info?.exposureState?.exposureCompensationRange
     val maxZoom = controller.zoomState.value?.maxZoomRatio ?: 1f
@@ -447,11 +574,11 @@ private fun CameraViewfinder(
                 if (failed) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.camera_problem), color = Color.White)
                     JournalCta(stringResource(R.string.camera_retry), onRetry)
-                } else if (!streaming) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                }
 
                 Box(Modifier.align(Alignment.Center)) {
                     AnimatedContent(
-                        targetState = countdown,
+                        targetState = if (recording) -1 else countdown,
                         transitionSpec = {
                             if (!animated) {
                                 EnterTransition.None togetherWith ExitTransition.None
@@ -463,12 +590,21 @@ private fun CameraViewfinder(
                         },
                         label = "CountdownTick",
                     ) { tick ->
-                        if (tick > 0) {
-                            Text(
-                                tick.toString(),
-                                color = Color.White,
-                                style = MaterialTheme.typography.displayLarge,
-                            )
+                        when {
+                            tick == -1 -> {
+                                Text(
+                                    text = "${formatVideoDuration(recordingElapsedMs)} / ${formatVideoDuration(maxVideoMs)}",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                )
+                            }
+                            tick > 0 -> {
+                                Text(
+                                    tick.toString(),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.displayLarge,
+                                )
+                            }
                         }
                     }
                 }
@@ -488,7 +624,9 @@ private fun CameraViewfinder(
                             modifier = Modifier.padding(bottom = 8.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.camera_failed),
+                                text = stringResource(
+                                    if (videoMode) R.string.camera_video_failed else R.string.camera_failed,
+                                ),
                                 color = Color.White,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -537,11 +675,12 @@ private fun CameraViewfinder(
                     ) {
                         val hasFlash = info?.hasFlashUnit() == true
                         val hasExposure = range != null && range.lower < range.upper
+                        val toolsEnabled = ready && !recording
                         if (hasFlash) {
                             CameraTool(
                                 icon = R.drawable.camera_flash,
                                 label = stringResource(R.string.camera_flash),
-                                enabled = ready,
+                                enabled = toolsEnabled,
                                 selected = flash,
                             ) {
                                 flash = !flash
@@ -557,7 +696,7 @@ private fun CameraViewfinder(
                             CameraTool(
                                 icon = R.drawable.camera_sun,
                                 label = stringResource(R.string.camera_exposure),
-                                enabled = ready,
+                                enabled = toolsEnabled,
                                 selected = adjustExposure || exposure != 0,
                             ) { adjustExposure = !adjustExposure }
                         }
@@ -565,7 +704,7 @@ private fun CameraViewfinder(
                         CameraTool(
                             icon = R.drawable.camera_timer,
                             label = stringResource(R.string.camera_timer),
-                            enabled = ready,
+                            enabled = toolsEnabled && !videoMode,
                             selected = timer > 0,
                         ) {
                             timer = when (timer) {
@@ -588,7 +727,7 @@ private fun CameraViewfinder(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clickable(enabled = ready, role = Role.Button) {
+                                    .clickable(enabled = toolsEnabled, role = Role.Button) {
                                         val nextZoom = when {
                                             zoom < 1.5f && maxZoom >= 2f -> 2f
                                             zoom < 2.5f && maxZoom >= 3f -> 3f
@@ -609,6 +748,21 @@ private fun CameraViewfinder(
                 }
             }
 
+            CaptureModeSwitch(
+                videoMode = videoMode,
+                enabled = streaming && !failed && !shooting && !recording && countdown == 0,
+                onSelect = { video ->
+                    if (video != videoMode) {
+                        videoMode = video
+                        if (video) {
+                            timer = 0
+                            if (!micAllowed) onRequestMic()
+                        }
+                    }
+                },
+                modifier = Modifier.padding(top = 10.dp),
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -621,7 +775,7 @@ private fun CameraViewfinder(
                         CameraTool(
                             icon = R.drawable.camera_switch,
                             label = stringResource(R.string.camera_switch),
-                            enabled = ready,
+                            enabled = ready && !recording,
                             iconRotation = switchTurns * 180f,
                         ) {
                             switchTurns++
@@ -637,10 +791,15 @@ private fun CameraViewfinder(
                     }
                 }
                 val shutterInteraction = remember { MutableInteractionSource() }
-                val label = stringResource(R.string.camera)
+                val recordArc = DayFramesTheme.colors.statusDanger
+                val label = stringResource(
+                    if (videoMode) R.string.dayline_capture_video else R.string.camera,
+                )
                 val coreColor by animateMotionColor(
                     when {
+                        recording -> DayFramesTheme.colors.statusDanger
                         !ready -> Color.White.copy(alpha = 0.42f)
+                        videoMode -> DayFramesTheme.colors.statusDanger.copy(alpha = 0.92f)
                         timer > 0 -> lilac
                         else -> Color.White
                     },
@@ -650,23 +809,43 @@ private fun CameraViewfinder(
                     modifier = Modifier
                         .size(72.dp)
                         .pressScale(shutterInteraction, pressedScale = 0.88f, enabled = ready)
-                        .border(3.dp, Color.White, CircleShape)
+                        .border(3.dp, if (videoMode) Color.White.copy(alpha = if (recording) 0.35f else 1f) else Color.White, CircleShape)
+                        .drawWithContent {
+                            drawContent()
+                            if (recording && maxVideoMs > 0) {
+                                val sweep = 360f * (recordingElapsedMs.toFloat() / maxVideoMs).coerceIn(0f, 1f)
+                                val stroke = 3.dp.toPx()
+                                drawArc(
+                                    color = recordArc,
+                                    startAngle = -90f,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    topLeft = androidx.compose.ui.geometry.Offset(stroke / 2f, stroke / 2f),
+                                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                                )
+                            }
+                        }
                         .clickable(
                             interactionSource = shutterInteraction,
                             indication = null,
                             enabled = ready,
                             role = Role.Button,
-                        ) {
-                            if (timer == 0) capture() else countdown = timer
-                        }
+                        ) { onShutter() }
                         .semantics { contentDescription = label }
                         .padding(6.dp)
-                        .clip(CircleShape)
+                        .clip(if (recording) RoundedCornerShape(10.dp) else CircleShape)
                         .background(coreColor)
                         .indication(shutterInteraction, ripple(color = Color.Black.copy(alpha = 0.28f))),
                 )
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    AspectRatioButton(ratio = ratio, landscape = landscape, enabled = ready) {
+                    AspectRatioButton(
+                        ratio = ratio,
+                        landscape = landscape,
+                        enabled = ready && !recording,
+                        videoMode = videoMode,
+                        onLongPressToggleVideo = { videoMode = !videoMode },
+                    ) {
                         onRatioChange(ratio.next())
                     }
                 }
@@ -769,11 +948,14 @@ private fun copyExifMetadata(source: ExifInterface, destination: File) {
     target.saveAttributes()
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AspectRatioButton(
     ratio: CameraAspectRatio,
     landscape: Boolean,
     enabled: Boolean,
+    videoMode: Boolean = false,
+    onLongPressToggleVideo: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val label = if (ratio == CameraAspectRatio.Full) {
@@ -782,13 +964,22 @@ private fun AspectRatioButton(
         val (w, h) = ratio.terms(landscape)
         stringResource(R.string.camera_ratio_value, w, h)
     }
-    val description = stringResource(R.string.camera_ratio) + ", " + label
-    val active = ratio != CameraAspectRatio.Standard
+    val description = buildString {
+        append(stringResource(R.string.camera_ratio))
+        append(", ")
+        append(label)
+        if (videoMode) {
+            append(", ")
+            append(stringResource(R.string.dayline_capture_video))
+        }
+    }
+    val active = videoMode || ratio != CameraAspectRatio.Standard
     val animated = motionEnabled()
     val interaction = remember { MutableInteractionSource() }
     val contentColor by animateMotionColor(
         when {
             !enabled -> Color.LightGray.copy(alpha = 0.6f)
+            videoMode -> DayFramesTheme.colors.statusDanger
             active -> lilac
             else -> Color.White
         },
@@ -804,12 +995,13 @@ private fun AspectRatioButton(
             .pressScale(interaction, pressedScale = 0.90f, enabled = enabled)
             .clip(CircleShape)
             .background(bgColor)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = ripple(color = Color.White),
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
+                onLongClick = onLongPressToggleVideo,
             )
             .semantics { contentDescription = description }
             .padding(horizontal = 10.dp),
@@ -873,6 +1065,65 @@ private fun CameraTool(
                 .pressScale(interaction, pressedScale = 0.84f, enabled = enabled)
                 .graphicsLayer { rotationZ = iconRotation },
             tint = tint,
+        )
+    }
+}
+
+/** Figma 5 · Capture — VIDEO / PHOTO switch above the shutter (selected mode white with an amber dot). */
+@Composable
+private fun CaptureModeSwitch(
+    videoMode: Boolean,
+    enabled: Boolean,
+    onSelect: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.40f))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CaptureModeOption(stringResource(R.string.camera_mode_video), selected = videoMode, enabled = enabled) { onSelect(true) }
+        CaptureModeOption(stringResource(R.string.camera_mode_photo), selected = !videoMode, enabled = enabled) { onSelect(false) }
+    }
+}
+
+@Composable
+private fun CaptureModeOption(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val color by animateMotionColor(
+        if (selected) Color.White else Color.White.copy(alpha = 0.55f),
+        label = "CaptureModeColor",
+    )
+    Column(
+        modifier = Modifier
+            .clip(CircleShape)
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = label,
+            color = color,
+            style = DayFramesTheme.typography.caps.copy(fontSize = 13.sp),
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(if (selected) DayFramesTheme.colors.accentAmber else Color.Transparent),
         )
     }
 }

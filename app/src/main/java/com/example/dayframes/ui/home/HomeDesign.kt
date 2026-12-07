@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -40,7 +41,6 @@ import androidx.compose.ui.unit.sp
 import com.example.dayframes.R
 import com.example.dayframes.ui.theme.DayFramesTheme
 import com.example.dayframes.ui.theme.InterFont
-import com.example.dayframes.ui.theme.topRedGradient
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -423,9 +423,16 @@ internal fun EditorialCardShell(
 
     Box(
         modifier = modifier
+            .shadow(
+                elevation = 12.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.55f),
+                spotColor = Color.Black.copy(alpha = 0.55f),
+            )
             .clip(shape)
             .background(colors.homeCard)
-            .border(0.5.dp, Color.White.copy(alpha = 0.11f), shape),
+            .border(1.dp, colors.homeCardBorder, shape),
     ) {
         Box(
             modifier = Modifier
@@ -562,7 +569,6 @@ internal fun HomeSourceSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .topRedGradient(alpha = 0.14f, radius = 200.dp)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -614,7 +620,6 @@ internal fun HomeQuickMenuSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .topRedGradient(alpha = 0.14f, radius = 200.dp)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),

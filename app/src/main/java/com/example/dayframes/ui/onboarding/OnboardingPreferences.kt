@@ -13,11 +13,6 @@ internal data class DaylineSettings(
 
 internal data class OnboardingRecord(
     val completed: Boolean,
-    val birthday: LocalDate?,
-    val priority: MemoryPriority?,
-    val audience: PhotoAudience?,
-    val recallDepth: RecallDepth?,
-    val rememberedMoment: Boolean,
     val reminderEnabled: Boolean,
     val reminderHour: Int,
     val reminderMinute: Int,
@@ -27,10 +22,8 @@ internal object OnboardingPreferences {
     private const val PrefsName = "dayframes_prefs"
     private const val KeyCompleted = "onboarding_completed"
     private const val KeyBirthday = "birthday_iso"
-    private const val KeyPriority = "memory_priority"
     private const val KeyAudience = "photo_audience"
-    private const val KeyRecallDepth = "recall_depth"
-    private const val KeyRecallRemembered = "recall_remembered"
+    private const val KeyLanguage = "preferred_language"
     private const val KeyReminderEnabled = "reminder_enabled"
     private const val KeyReminderHour = "reminder_hour"
     private const val KeyReminderMinute = "reminder_minute"
@@ -51,17 +44,8 @@ internal object OnboardingPreferences {
 
     fun load(context: Context): OnboardingRecord {
         val p = prefs(context)
-        val birthday = p.getString(KeyBirthday, null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val priority = p.getString(KeyPriority, null)?.let { name -> MemoryPriority.entries.find { it.name == name } }
-        val audience = p.getString(KeyAudience, null)?.let { name -> PhotoAudience.entries.find { it.name == name } }
-        val recallDepth = p.getString(KeyRecallDepth, null)?.let { name -> RecallDepth.entries.find { it.name == name } }
         return OnboardingRecord(
             completed = p.getBoolean(KeyCompleted, false),
-            birthday = birthday,
-            priority = priority,
-            audience = audience,
-            recallDepth = recallDepth,
-            rememberedMoment = p.getBoolean(KeyRecallRemembered, false),
             reminderEnabled = p.getBoolean(KeyReminderEnabled, false),
             reminderHour = p.getInt(KeyReminderHour, 20),
             reminderMinute = p.getInt(KeyReminderMinute, 0),
@@ -72,26 +56,19 @@ internal object OnboardingPreferences {
         prefs(context).edit().putBoolean(KeyCompleted, true).apply()
     }
 
-    fun saveCompletion(
-        context: Context,
-        data: OnboardingData,
-        reminderEnabled: Boolean,
-        reminderHour: Int,
-        reminderMinute: Int,
-    ) {
-        prefs(context).edit().apply {
-            putBoolean(KeyCompleted, true)
-            if (data.birthday != null) putString(KeyBirthday, data.birthday.toString())
-            else remove(KeyBirthday)
-            if (data.priority != null) putString(KeyPriority, data.priority.name)
-            if (data.audience != null) putString(KeyAudience, data.audience.name)
-            if (data.recallDepth != null) putString(KeyRecallDepth, data.recallDepth.name)
-            putBoolean(KeyRecallRemembered, data.rememberedMoment)
-            putBoolean(KeyReminderEnabled, reminderEnabled)
-            putInt(KeyReminderHour, reminderHour)
-            putInt(KeyReminderMinute, reminderMinute)
-            apply()
-        }
+    fun saveBirthday(context: Context, birthday: LocalDate) {
+        prefs(context).edit().putString(KeyBirthday, birthday.toString()).apply()
+    }
+
+    fun saveAudience(context: Context, audience: String) {
+        prefs(context).edit().putString(KeyAudience, audience).apply()
+    }
+
+    fun loadLanguage(context: Context): String =
+        prefs(context).getString(KeyLanguage, null)?.takeIf { it.isNotBlank() } ?: "en"
+
+    fun saveLanguage(context: Context, languageCode: String) {
+        prefs(context).edit().putString(KeyLanguage, languageCode).apply()
     }
 
     fun updateReminder(context: Context, enabled: Boolean, hour: Int, minute: Int) {

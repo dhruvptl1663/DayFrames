@@ -1,5 +1,9 @@
 package com.example.dayframes.ui.home
 
+import com.example.dayframes.ui.components.LocalDaylineHazeState
+import com.example.dayframes.ui.components.daylineHazeSource
+import com.example.dayframes.ui.components.rememberDaylineHazeState
+import androidx.compose.runtime.CompositionLocalProvider
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -25,7 +29,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -47,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +64,7 @@ import com.example.dayframes.ui.camera.MemoryReview
 import com.example.dayframes.ui.components.DaylineToast
 import com.example.dayframes.ui.onboarding.DaylineSettings
 import com.example.dayframes.ui.onboarding.OnboardingPreferences
-import com.example.dayframes.ui.theme.DayFramesTheme
+import com.example.dayframes.ui.theme.ambientScreenBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -79,7 +83,6 @@ internal fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var sourceSheet by rememberSaveable { mutableStateOf(false) }
-    var privacySheet by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     var memoriesMoodFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -122,7 +125,7 @@ internal fun HomeScreen(
 
     BackHandler(
         enabled = editingPhoto == null && !settingsOpen && activeTab != JournalTab.Home &&
-            !sourceSheet && !privacySheet && viewing == null,
+            !sourceSheet && viewing == null,
     ) {
         tab = JournalTab.Home
     }
@@ -131,6 +134,7 @@ internal fun HomeScreen(
     }
 
     val journalList = rememberLazyListState()
+    val homeFeedState = rememberSaveableStateHolder()
     val boardView = rememberSaveable(saver = BoardView.Saver) { BoardView() }
     var latestId by rememberSaveable { mutableStateOf<String?>(null) }
     var initializedHome by rememberSaveable { mutableStateOf(false) }
@@ -218,7 +222,6 @@ internal fun HomeScreen(
                     recentPlaces = recentPlaces,
                 )
             } else {
-                val canvas = DayFramesTheme.colors.bgBase
                 val openMemory = { photo: JournalPhoto, position: Float ->
                     if (viewing == null && !route.isRunning) {
                         originId = photo.id
@@ -231,7 +234,7 @@ internal fun HomeScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(canvas),
+                        .ambientScreenBackground(),
                 ) {
                     val homeMotion = PhotoTransition(
                         this@SharedTransitionLayout,
@@ -240,10 +243,13 @@ internal fun HomeScreen(
                         animated && activeTab == JournalTab.Home,
                     )
 
+                    // Tab content is the backdrop the floating tab bar and toast blur (Figma Glass/Bar).
+                    val tabHaze = rememberDaylineHazeState()
                     AnimatedContent(
                         targetState = activeTab,
                         modifier = Modifier
                             .fillMaxSize()
+                            .daylineHazeSource(tabHaze)
                             .windowInsetsPadding(
                                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                             ),
@@ -264,19 +270,19 @@ internal fun HomeScreen(
                         label = "HomeTabContent",
                     ) { displayedTab ->
                         when (displayedTab) {
-                            JournalTab.Home -> DaylineHomeToday(
-                                today = day,
-                                state = state,
-                                listState = journalList,
-                                motion = homeMotion,
-                                restoreFocus = restoreFocus,
-                                onFocusRestored = { restoreFocus = null },
-                                onCamera = onCamera,
-                                onCalendar = { tab = JournalTab.Calendar },
-                                onPrivacyMenu = { privacySheet = true },
-                                onOpen = openMemory,
-                                onEdit = { photo -> actions.selectOption(photo, MemoryOption.Edit) },
-                            )
+                            JournalTab.Home -> homeFeedState.SaveableStateProvider("home") {
+                                DaylineHomeToday(
+                                    today = day,
+                                    state = state,
+                                    listState = journalList,
+                                    motion = homeMotion,
+                                    restoreFocus = restoreFocus,
+                                    onFocusRestored = { restoreFocus = null },
+                                    onCamera = onCamera,
+                                    onOpen = openMemory,
+                                    actions = actions,
+                                )
+                            }
                             JournalTab.Calendar, JournalTab.Timeline -> JournalCalendar(
                                 today = day,
                                 selected = LocalDate.ofEpochDay(calendarDate),
@@ -322,6 +328,7 @@ internal fun HomeScreen(
                         }
                     }
 
+                    CompositionLocalProvider(LocalDaylineHazeState provides tabHaze) {
                     JournalNavigation(
                         active = activeTab,
                         onSelect = { tab = it },
@@ -339,6 +346,7 @@ internal fun HomeScreen(
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                             .padding(top = 60.dp),
                     )
+                    }
 
                     SnackbarHost(
                         hostState = snackbar,
@@ -450,15 +458,6 @@ internal fun HomeScreen(
                 sourceSheet = false
                 onGallery()
             },
-        )
-    }
-
-    if (privacySheet) {
-        DaylinePrivacySheet(
-            onDismiss = { privacySheet = false },
-            onGallery = onGallery,
-            onOpenProfile = { tab = JournalTab.Profile },
-            onReplayOnboarding = onReplayOnboarding,
         )
     }
 

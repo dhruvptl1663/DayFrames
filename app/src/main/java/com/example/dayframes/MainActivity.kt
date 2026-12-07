@@ -20,8 +20,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -55,18 +53,20 @@ import com.example.dayframes.ui.camera.MemoryCamera
 import com.example.dayframes.ui.camera.MemoryReview
 import com.example.dayframes.ui.components.DaylinePillButton
 import com.example.dayframes.ui.components.DaylinePillStyle
+import com.example.dayframes.ui.components.LaunchSplash
 import com.example.dayframes.ui.home.HomeScreen
 import com.example.dayframes.ui.home.JournalPhoto
 import com.example.dayframes.ui.home.JournalPhotos
 import com.example.dayframes.ui.home.MediaType
+import com.example.dayframes.ui.home.StreakCelebrationScreen
+import com.example.dayframes.ui.home.StreakIncrease
 import com.example.dayframes.ui.home.cameraUri
 import com.example.dayframes.ui.home.motionEnabled
 import com.example.dayframes.ui.home.saveMemoryToGallery
-import com.example.dayframes.ui.onboarding.OnboardingData
-import com.example.dayframes.ui.onboarding.OnboardingDraftMedia
 import com.example.dayframes.ui.onboarding.OnboardingPreferences
 import com.example.dayframes.ui.onboarding.OnboardingScreen
 import com.example.dayframes.ui.theme.DayFramesTheme
+import com.example.dayframes.ui.theme.ambientScreenBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -81,6 +81,7 @@ private sealed interface RootScreen {
     data object Onboarding : RootScreen
     data object Journal : RootScreen
     data object Camera : RootScreen
+    data class Streak(val increase: StreakIncrease) : RootScreen
     data class Review(val photo: JournalPhoto) : RootScreen
 }
 
@@ -112,6 +113,9 @@ class MainActivity : ComponentActivity() {
             var draftDurationMs by rememberSaveable { mutableStateOf<Long?>(null) }
             var appUnlocked by rememberSaveable {
                 mutableStateOf(!OnboardingPreferences.loadSettings(this@MainActivity).appLockEnabled)
+            }
+            var launchAnimationFinished by remember {
+                mutableStateOf(savedInstanceState != null || !appUnlocked)
             }
             @Suppress("DEPRECATION")
             val lockLauncher = rememberLauncherForActivityResult(
@@ -147,26 +151,6 @@ class MainActivity : ComponentActivity() {
                         null
                     },
                 )
-            }
-            var onboardingData by rememberSaveable(stateSaver = OnboardingData.saver(today)) {
-                mutableStateOf(OnboardingData())
-            }
-            var onboardingCameraFile by rememberSaveable { mutableStateOf<String?>(null) }
-            var onboardingCameraTime by rememberSaveable { mutableStateOf<String?>(null) }
-            var onboardingGalleryUriString by rememberSaveable { mutableStateOf<String?>(null) }
-            val onboardingDraft = remember(onboardingCameraFile, onboardingCameraTime, onboardingGalleryUriString) {
-                when {
-                    onboardingCameraFile != null && onboardingCameraTime != null -> {
-                        OnboardingDraftMedia.CameraCapture(
-                            file = File(File(cacheDir, "camera"), onboardingCameraFile!!),
-                            capturedAt = OffsetDateTime.parse(onboardingCameraTime),
-                        )
-                    }
-                    onboardingGalleryUriString != null -> {
-                        OnboardingDraftMedia.GallerySelection(android.net.Uri.parse(onboardingGalleryUriString))
-                    }
-                    else -> null
-                }
             }
             LaunchedEffect(state.loading, state.photos) {
                 if (!state.loading && onboardingCompleted == null) {
@@ -248,7 +232,7 @@ class MainActivity : ComponentActivity() {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(DayFramesTheme.colors.bgBase),
+                            .ambientScreenBackground(),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(
@@ -292,11 +276,14 @@ class MainActivity : ComponentActivity() {
                     }
                     return@DayFramesTheme
                 }
+                val playLaunchAnimation = animated && !launchAnimationFinished
+                val streakIncrease = state.streakIncrease
                 val rootScreen: RootScreen = when {
-                    onboardingCompleted == null -> RootScreen.Loading
+                    playLaunchAnimation || onboardingCompleted == null -> RootScreen.Loading
                     draft != null -> RootScreen.Review(draft)
                     cameraOpen -> RootScreen.Camera
                     onboardingCompleted == false -> RootScreen.Onboarding
+                    streakIncrease != null -> RootScreen.Streak(streakIncrease)
                     else -> RootScreen.Journal
                 }
                 AnimatedContent(
@@ -307,18 +294,14 @@ class MainActivity : ComponentActivity() {
                             RootScreen.Onboarding -> "onboarding"
                             is RootScreen.Review -> "review-${it.photo.id}"
                             RootScreen.Camera -> "camera"
+                            is RootScreen.Streak -> it
                             RootScreen.Journal -> "journal"
                         }
                     },
                     transitionSpec = {
-                        if (!animated) {
-                            EnterTransition.None togetherWith ExitTransition.None
+                        if (!animated || targetState == RootScreen.Camera) {
+                            (EnterTransition.None togetherWith ExitTransition.None).using(null)
                         } else when {
-                            (initialState == RootScreen.Journal || initialState == RootScreen.Onboarding) &&
-                                targetState == RootScreen.Camera ->
-                                (slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 6 } +
-                                    fadeIn(tween(240))) togetherWith
-                                    (fadeOut(tween(180)) + scaleOut(tween(240), targetScale = 0.97f))
                             initialState == RootScreen.Camera &&
                                 (targetState == RootScreen.Journal || targetState == RootScreen.Onboarding) ->
                                 (fadeIn(tween(220)) + scaleIn(tween(240), initialScale = 0.97f)) togetherWith
@@ -333,33 +316,13 @@ class MainActivity : ComponentActivity() {
                     label = "RootScreen",
                 ) { screen ->
                     when (screen) {
-                        RootScreen.Loading -> Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(DayFramesTheme.colors.bgBase),
+                        RootScreen.Loading -> LaunchSplash(
+                            playAnimation = playLaunchAnimation,
+                            onAnimationFinished = { launchAnimationFinished = true },
                         )
                         RootScreen.Onboarding -> pages.SaveableStateProvider("onboarding") {
                             OnboardingScreen(
                                 today = today,
-                                data = onboardingData,
-                                onDataChange = { onboardingData = it },
-                                journalState = state,
-                                journal = journal,
-                                draftMedia = onboardingDraft,
-                                onClearDraft = {
-                                    onboardingCameraFile = null
-                                    onboardingCameraTime = null
-                                    onboardingGalleryUriString = null
-                                },
-                                onOpenCamera = {
-                                    cameraRatio = CameraAspectRatio.entries.random()
-                                    cameraOpen = true
-                                },
-                                onSelectGalleryUri = { uri ->
-                                    onboardingCameraFile = null
-                                    onboardingCameraTime = null
-                                    onboardingGalleryUriString = uri.toString()
-                                },
                                 onCompleted = {
                                     onboardingCompleted = true
                                 },
@@ -407,20 +370,24 @@ class MainActivity : ComponentActivity() {
                                 cameraOpen = false
                                 cameraRatio = CameraAspectRatio.Standard
                             },
-                        ) { file, capturedAt ->
-                            if (onboardingCompleted == false) {
-                                onboardingGalleryUriString = null
-                                onboardingCameraTime = capturedAt.toString()
-                                onboardingCameraFile = file.name
-                                cameraOpen = false
-                                cameraRatio = CameraAspectRatio.Standard
-                            } else {
+                            onPhoto = { file, capturedAt ->
                                 draftIsVideo = false
                                 draftDurationMs = null
                                 captureTime = capturedAt.toString()
                                 draftFilename = file.name
-                            }
-                        }
+                            },
+                            onVideo = { file, capturedAt, durationMs ->
+                                draftIsVideo = true
+                                draftDurationMs = durationMs
+                                captureTime = capturedAt.toString()
+                                draftFilename = file.name
+                            },
+                        )
+                        is RootScreen.Streak -> StreakCelebrationScreen(
+                            increase = screen.increase,
+                            photos = state.photos,
+                            onContinue = { journal.dismissStreakIncrease(screen.increase) },
+                        )
                         RootScreen.Journal -> pages.SaveableStateProvider("journal") {
                             HomeScreen(
                                 day = today,
@@ -443,10 +410,6 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onReplayOnboarding = {
                                     OnboardingPreferences.resetForReplay(this@MainActivity)
-                                    onboardingCameraFile = null
-                                    onboardingCameraTime = null
-                                    onboardingGalleryUriString = null
-                                    onboardingData = OnboardingData()
                                     onboardingCompleted = false
                                 },
                                 snackbar = snackbar,

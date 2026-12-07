@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -41,7 +42,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.dayframes.R
-import com.example.dayframes.ui.components.topInnerHighlight
+import com.example.dayframes.ui.components.DaylineGlassStyle
+import com.example.dayframes.ui.components.LocalDaylineHazeState
+import com.example.dayframes.ui.components.daylineGlass
+import com.example.dayframes.ui.components.dropShadow
+import androidx.compose.foundation.layout.fillMaxSize
 import com.example.dayframes.ui.theme.DayFramesTheme
 
 internal enum class JournalTab(val label: Int, @DrawableRes val icon: Int) {
@@ -73,19 +78,16 @@ internal fun JournalNavigation(
             .padding(bottom = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = colors.bgRaised.copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, colors.strokeHairline),
-            shadowElevation = 12.dp,
+        // Figma Tab Bar: Glass/Bar — #141416, blur 40, hairline, y12 r32 shadow, 68 high, radius 999.
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp),
+                .height(68.dp)
+                .daylineGlass(CircleShape, DaylineGlassStyle.Bar, LocalDaylineHazeState.current),
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .topInnerHighlight(colors.glassInnerHighlight)
+                    .fillMaxSize()
                     .padding(horizontal = DayFramesTheme.spacing.space16)
                     .selectableGroup(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -113,12 +115,7 @@ internal fun JournalNavigation(
                             scaleY = fabScale
                             alpha = fabAlpha
                         }
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = CircleShape,
-                            ambientColor = Color.Black,
-                            spotColor = Color.Black,
-                        )
+                        .dropShadow(CircleShape, Color.Black.copy(alpha = 0.55f), offsetY = 8.dp, blur = 24.dp)
                         .clip(CircleShape)
                         .background(colors.bgInverse)
                         .clickable(

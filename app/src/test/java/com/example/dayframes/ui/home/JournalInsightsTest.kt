@@ -52,4 +52,25 @@ class JournalInsightsTest {
         assertEquals(2, insights.todayMemories.size)
         assertEquals("a", insights.weekStrip.last().memory?.id)
     }
+
+    @Test
+    fun firstMemoryStartsAStreakCelebration() {
+        assertEquals(StreakIncrease(0, 1, today, today), detectStreakIncrease(emptySet(), today, today))
+    }
+
+    @Test
+    fun firstMemoryTodayExtendsAStreakAndAdditionalMemoriesDoNotReplayIt() {
+        val dates = setOf(today.minusDays(1), today.minusDays(2))
+        assertEquals(StreakIncrease(2, 3, today, today), detectStreakIncrease(dates, today, today))
+        assertNull(detectStreakIncrease(dates + today, today, today))
+    }
+
+    @Test
+    fun backdatedMemoryCelebratesOnlyIfItExtendsTheActiveStreak() {
+        val dates = setOf(today, today.minusDays(2))
+        val yesterday = today.minusDays(1)
+        assertEquals(StreakIncrease(1, 3, yesterday, today), detectStreakIncrease(dates, yesterday, today))
+        assertNull(detectStreakIncrease(dates, today.minusDays(3), today))
+        assertNull(detectStreakIncrease(dates, today.plusDays(1), today))
+    }
 }

@@ -24,17 +24,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.dayframes.R
 import com.example.dayframes.ui.theme.DayFramesTheme
-import com.example.dayframes.ui.theme.InterFont
-import com.example.dayframes.ui.theme.topRedGradient
+import com.example.dayframes.ui.components.DaylineIconCircleButton
 import java.time.Month
 import java.time.YearMonth
 import java.time.format.TextStyle
@@ -47,42 +44,50 @@ internal fun CalendarMonthPicker(selected: YearMonth, onDismiss: () -> Unit, onP
     }
     val year = input.text.toIntOrNull()?.takeIf { it in 1..9999 }
     val colors = DayFramesTheme.colors
+    val typography = DayFramesTheme.typography
     val locale = LocalConfiguration.current.locales[0]
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        containerColor = colors.homeSheet,
-        contentColor = Color.White,
-        scrimColor = Color.Black.copy(alpha = 0.58f),
+        shape = RoundedCornerShape(
+            topStart = DayFramesTheme.radii.lg,
+            topEnd = DayFramesTheme.radii.lg,
+        ),
+        containerColor = colors.bgRaised,
+        contentColor = colors.textPrimary,
+        scrimColor = colors.bgScrim,
+        tonalElevation = 0.dp,
         dragHandle = { HomeSheetHandle() },
     ) {
         val focus = LocalFocusManager.current
         Column(
             Modifier
                 .fillMaxWidth()
-                .topRedGradient(alpha = 0.14f, radius = 200.dp)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 26.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 text = stringResource(R.string.calendar_jump),
-                color = Color.White,
-                fontFamily = InterFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
+                style = typography.displayTitle2,
+                color = colors.textPrimary,
             )
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                MonthArrow(R.string.previous_year, forward = false, enabled = year != null && year > 1) {
-                    input = TextFieldValue((requireNotNull(year) - 1).toString())
-                }
+                DaylineIconCircleButton(
+                    icon = R.drawable.ic_dl_chevron_left,
+                    contentDescription = stringResource(R.string.previous_year),
+                    onClick = { year?.let { input = TextFieldValue((it - 1).toString()) } },
+                    enabled = year != null && year > 1,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    hazeState = null,
+                )
                 OutlinedTextField(
                     value = input,
                     onValueChange = { next ->
@@ -92,27 +97,26 @@ internal fun CalendarMonthPicker(selected: YearMonth, onDismiss: () -> Unit, onP
                     label = {
                         Text(
                             stringResource(R.string.calendar_year),
-                            color = colors.homeSecondary,
-                            fontFamily = InterFont,
+                            style = typography.timestamp,
+                            color = colors.textSecondary,
                         )
                     },
                     modifier = Modifier.weight(1f).onFocusChanged {
                         if (it.isFocused) input = input.copy(selection = TextRange(0, input.text.length))
                     },
-                    textStyle = LocalTextStyle.current.copy(
-                        color = Color.White,
-                        fontFamily = InterFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 18.sp,
+                    textStyle = typography.headline.copy(
+                        color = colors.textPrimary,
                         textAlign = TextAlign.Center,
                     ),
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.White,
-                        unfocusedBorderColor = colors.homeCardBorder,
-                        focusedContainerColor = colors.homeCard,
-                        unfocusedContainerColor = colors.homeCard,
-                        cursorColor = Color.White,
+                        focusedBorderColor = colors.strokeStrong,
+                        unfocusedBorderColor = colors.strokeHairline,
+                        focusedContainerColor = colors.bgCard,
+                        unfocusedContainerColor = colors.bgCard,
+                        focusedLabelColor = colors.textSecondary,
+                        unfocusedLabelColor = colors.textSecondary,
+                        cursorColor = colors.accentAmber,
                     ),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
@@ -120,29 +124,35 @@ internal fun CalendarMonthPicker(selected: YearMonth, onDismiss: () -> Unit, onP
                     ),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                 )
-                MonthArrow(R.string.next_year, forward = true, enabled = year != null && year < 9999) {
-                    input = TextFieldValue((requireNotNull(year) + 1).toString())
-                }
+                DaylineIconCircleButton(
+                    icon = R.drawable.ic_dl_chevron_right,
+                    contentDescription = stringResource(R.string.next_year),
+                    onClick = { year?.let { input = TextFieldValue((it + 1).toString()) } },
+                    enabled = year != null && year < 9999,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    hazeState = null,
+                )
             }
             Month.values().asList().chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { month ->
                         val active = year == selected.year && month == selected.month
-                        val shape = RoundedCornerShape(14.dp)
+                        val shape = RoundedCornerShape(DayFramesTheme.radii.sm)
                         val chipInteraction = remember { MutableInteractionSource() }
                         val chipBg by animateMotionColor(
-                            if (active) Color.White else colors.homeCard,
+                            if (active) colors.bgInverse else colors.bgCard,
                             label = "MonthChipBg",
                         )
                         val chipBorder by animateMotionColor(
-                            if (active) Color.White else colors.homeCardBorder,
+                            if (active) colors.bgInverse else colors.strokeHairline,
                             label = "MonthChipBorder",
                         )
                         val chipText by animateMotionColor(
                             when {
-                                year == null -> colors.homeSecondary.copy(alpha = 0.4f)
-                                active -> Color.Black
-                                else -> Color.White
+                                year == null -> colors.textIdle
+                                active -> colors.textOnLight
+                                else -> colors.textPrimary
                             },
                             label = "MonthChipText",
                         )
@@ -152,11 +162,11 @@ internal fun CalendarMonthPicker(selected: YearMonth, onDismiss: () -> Unit, onP
                                 .pressScale(chipInteraction, pressedScale = 0.93f, enabled = year != null)
                                 .clip(shape)
                                 .background(chipBg)
-                                .border(BorderStroke(0.75.dp, chipBorder), shape)
+                                .border(BorderStroke(1.dp, chipBorder), shape)
                                 .selectable(
                                     selected = active,
                                     interactionSource = chipInteraction,
-                                    indication = ripple(color = if (active) Color.Black else Color.White),
+                                    indication = ripple(color = if (active) colors.textOnLight else colors.textPrimary),
                                     enabled = year != null,
                                     role = Role.Button,
                                 ) {
@@ -168,9 +178,7 @@ internal fun CalendarMonthPicker(selected: YearMonth, onDismiss: () -> Unit, onP
                         ) {
                             Text(
                                 text = month.getDisplayName(TextStyle.SHORT_STANDALONE, locale),
-                                fontFamily = InterFont,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                fontSize = 14.sp,
+                                style = typography.calloutMedium,
                                 color = chipText,
                             )
                         }

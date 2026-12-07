@@ -45,6 +45,7 @@ internal fun thumbnail(photo: JournalPhoto): Bitmap? = images.get(ImageKey(photo
 internal fun JournalImage(
     photo: JournalPhoto, size: Int, modifier: Modifier, scale: ContentScale = ContentScale.Crop,
     preview: Bitmap? = null, alignment: Alignment = Alignment.Center, showVideoBadge: Boolean = true,
+    showLoadingIndicator: Boolean = true,
 ) {
     val key = remember(photo, size) { ImageKey(photo.file, photo.revision, size) }
     val initial = remember(key) { images.get(key) ?: preview }
@@ -87,11 +88,13 @@ internal fun JournalImage(
                 )
             }
         } else if (failed) Text(stringResource(R.string.photo_unavailable))
-        else CircularProgressIndicator(
-            Modifier.size(22.dp),
-            color = Color.White.copy(alpha = 0.45f),
-            strokeWidth = 2.dp,
-        )
+        else if (showLoadingIndicator) {
+            CircularProgressIndicator(
+                Modifier.size(22.dp),
+                color = Color.White.copy(alpha = 0.45f),
+                strokeWidth = 2.dp,
+            )
+        }
     }
 }
 

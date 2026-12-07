@@ -42,6 +42,7 @@ private fun style(
 object DaylineTextStyles {
     val brandWordmarkLarge = style(Nunito, FontWeight.SemiBold, 48, 54, -0.96)
     val brandWordmark = style(Nunito, FontWeight.SemiBold, 22, 26, -0.44)
+    val displayFavorites = style(InterFont, FontWeight.Bold, 96, 96, -3.84)
     val displayLargeTitle = style(InterFont, FontWeight.SemiBold, 34, 40, -0.68)
     val displayTitle1 = style(InterFont, FontWeight.SemiBold, 28, 34, -0.42)
     val displayTitle2 = style(InterFont, FontWeight.SemiBold, 22, 28, -0.22)
