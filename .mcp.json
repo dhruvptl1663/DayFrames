@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "figma-bridge": {
+      "command": "/usr/bin/python3",
+      "args": [
+        "/Users/dhruv/Development/Projects/DayFrames/figma-bridge-mcp/server.py"
+      ]
+    }
+  }
+}

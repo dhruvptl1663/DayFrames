@@ -39,4 +39,5 @@ Zero-dependency local MCP server (`python3` stdlib) + Figma Desktop plugin (`man
 - `figma_get_node` — Deep-read any page or frame (`nodeId`, `depth`).
 - `figma_get_variables` — Read local variables, collections, paint styles, text styles, and effect styles.
 - `figma_set_page` — Switch active Figma page.
+- `figma_create_nodes` — Draw a new design from a JSON layout spec (`specPath`, `x`, `y`). Adds layers only.
 - `figma_export_node` — Export any node as `PNG`, `SVG`, or `JPG` (and optionally save to `savePath`).

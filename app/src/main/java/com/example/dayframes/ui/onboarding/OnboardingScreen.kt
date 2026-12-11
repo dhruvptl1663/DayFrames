@@ -8,31 +8,23 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -69,7 +61,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,8 +68,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -96,23 +87,35 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -127,6 +130,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -135,15 +139,11 @@ import androidx.compose.ui.util.lerp
 import com.example.dayframes.R
 import com.example.dayframes.ui.components.DaylinePillButton
 import com.example.dayframes.ui.components.DaylinePillStyle
-import com.example.dayframes.ui.home.enterSoftly
 import com.example.dayframes.ui.home.motionEnabled
-import com.example.dayframes.ui.home.pressScale
 import com.example.dayframes.ui.theme.DayFramesTheme
+import com.example.dayframes.ui.theme.InterFont
 import com.example.dayframes.ui.theme.ambientScreenBackground
 import com.example.dayframes.ui.theme.topAmbientGlow
-import com.example.dayframes.ui.theme.InterFont
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.Month
@@ -154,19 +154,18 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.random.Random
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private enum class OnboardingScreenStage {
-    Welcome,
-    Questions,
-}
-
-private enum class OnboardingQuestionPage {
-    Audience,
-    Birthday,
-    DaysLived,
-    Recall,
-    RecallSummary,
-    Reflection,
+private enum class OnboardingPage(@StringRes val actionRes: Int?) {
+    Welcome(R.string.dayline_lets_begin),
+    Audience(R.string.onboarding_continue),
+    Birthday(R.string.dayline_count_my_days),
+    DaysLived(R.string.onboarding_reflect_continue),
+    Recall(null),
+    RecallSummary(R.string.onboarding_recall_summary_continue),
+    Reflection(R.string.onboarding_start_collecting),
 }
 
 private enum class PhotoAudienceOption(
@@ -235,70 +234,343 @@ private enum class RecallOption(@StringRes val labelRes: Int, val emoji: String)
 }
 
 private val OnboardingActionHeight = 52.dp
+private val OnboardingBottomGap = 24.dp
+private val OnboardingHeaderHeight = 60.dp
 private val WheelItemHeight = 44.dp
 private const val WheelVisibleItems = 5
 
 internal fun daysInMonth(year: Int, month: Int): Int = YearMonth.of(year, month).lengthOfMonth()
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun OnboardingScreen(
     today: LocalDate,
     onCompleted: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = context.resources
     val animated = motionEnabled()
-    var screenStage by rememberSaveable { mutableStateOf(OnboardingScreenStage.Welcome) }
+    val haptic = LocalHapticFeedback.current
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .ambientScreenBackground(),
-    ) {
-        AnimatedContent(
-            targetState = screenStage,
-            modifier = Modifier.fillMaxSize(),
-            transitionSpec = {
-                if (!animated) {
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else {
-                    val forward = targetState.ordinal >= initialState.ordinal
-                    (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) {
-                        if (forward) it / 8 else -it / 8
-                    } + fadeIn(tween(240))) togetherWith
-                        (slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) {
-                            if (forward) -it / 10 else it / 10
-                        } + fadeOut(tween(180)))
+    var page by rememberSaveable { mutableStateOf(OnboardingPage.Welcome) }
+
+    val minYear = today.year - 100
+    val maxYear = today.year
+    val defaultDate = LocalDate.of(2003, 6, 16).let { if (it.isAfter(today)) today else it }
+
+    var year by rememberSaveable { mutableIntStateOf(defaultDate.year.coerceIn(minYear, maxYear)) }
+    var month by rememberSaveable { mutableIntStateOf(defaultDate.monthValue) }
+    var day by rememberSaveable { mutableIntStateOf(defaultDate.dayOfMonth) }
+    var selectedAudience by rememberSaveable { mutableStateOf<PhotoAudienceOption?>(null) }
+    var recallStep by rememberSaveable { mutableStateOf(RecallDepthStep.LastYear) }
+    var recallAnswers by rememberSaveable {
+        mutableStateOf(IntArray(RecallDepthStep.entries.size) { -1 })
+    }
+    var recallAnswerPending by rememberSaveable { mutableStateOf(false) }
+
+    val art = remember(resources) { OnboardingArt(resources) }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(art) {
+        art.load(R.drawable.onboarding_welcome_hero)
+        // Raise the curtain only once the hero is ready to draw.
+        opened = true
+        RecallDepthStep.entries.forEach { art.load(it.photoRes, sampleSize = 2) }
+        art.load(R.drawable.onboarding_memory_moments)
+    }
+
+    LaunchedEffect(page, recallStep, recallAnswerPending, animated) {
+        if (page == OnboardingPage.Recall && recallAnswerPending) {
+            // Let the photo react to the answer before advancing.
+            if (animated) delay(480L)
+            if (!recallAnswerPending) return@LaunchedEffect
+            val nextStep = RecallDepthStep.entries.getOrNull(recallStep.ordinal + 1)
+            if (nextStep == null) {
+                page = OnboardingPage.RecallSummary
+            } else {
+                recallStep = nextStep
+            }
+            recallAnswerPending = false
+        }
+    }
+
+    val maxDay = daysInMonth(year, month)
+    val effectiveDay = day.coerceAtMost(maxDay)
+    LaunchedEffect(effectiveDay) {
+        if (day != effectiveDay) {
+            day = effectiveDay
+        }
+    }
+    val birthday = minOf(LocalDate.of(year, month, effectiveDay), today)
+
+    fun handleBack() {
+        recallAnswerPending = false
+        when (page) {
+            OnboardingPage.Welcome -> Unit
+            OnboardingPage.Recall -> when (recallStep) {
+                RecallDepthStep.LastYear -> page = OnboardingPage.DaysLived
+                RecallDepthStep.LastMonth -> recallStep = RecallDepthStep.LastYear
+                RecallDepthStep.LastWeek -> recallStep = RecallDepthStep.LastMonth
+            }
+            else -> page = OnboardingPage.entries[page.ordinal - 1]
+        }
+    }
+
+    fun handleAction() {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        when (page) {
+            OnboardingPage.Recall -> Unit
+            OnboardingPage.Reflection -> {
+                OnboardingPreferences.saveBirthday(context, birthday)
+                OnboardingPreferences.saveAudience(context, (selectedAudience ?: PhotoAudienceOption.ForMe).name)
+                OnboardingPreferences.markCompletedOnly(context)
+                onCompleted()
+            }
+            else -> {
+                if (page == OnboardingPage.DaysLived) recallStep = RecallDepthStep.LastYear
+                page = OnboardingPage.entries[page.ordinal + 1]
+            }
+        }
+    }
+
+    BackHandler(enabled = page != OnboardingPage.Welcome) { handleBack() }
+
+    val pageTransition = updateTransition(if (opened) page else null, label = "OnboardingPage")
+    val forward = with(pageTransition.segment) {
+        (targetState?.ordinal ?: -1) >= (initialState?.ordinal ?: -1)
+    }
+
+    CompositionLocalProvider(LocalOnboardingArt provides art) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .ambientScreenBackground(),
+        ) {
+            SharedTransitionLayout(Modifier.fillMaxSize()) {
+                pageTransition.AnimatedContent(
+                    modifier = Modifier.fillMaxSize(),
+                    // Each element animates itself with the page's transition; see Modifier.reveal.
+                    transitionSpec = { (EnterTransition.None togetherWith ExitTransition.None).using(null) },
+                ) { shownPage ->
+                    val scene = this
+                    val direction = if (forward) 1 else -1
+                    val motion = remember(scene, direction) {
+                        PageMotion(scene, direction, this@SharedTransitionLayout)
+                    }
+                    CompositionLocalProvider(LocalPageMotion provides motion) {
+                        when (shownPage) {
+                            null -> Unit
+                            OnboardingPage.Welcome -> WelcomePage()
+                            OnboardingPage.Reflection -> MemoryMilestonePage(today, birthday)
+                            else -> Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .safeDrawingPadding()
+                                    .padding(
+                                        start = 20.dp,
+                                        top = OnboardingHeaderHeight,
+                                        end = 20.dp,
+                                        bottom = if (shownPage == OnboardingPage.Recall) {
+                                            OnboardingBottomGap
+                                        } else {
+                                            OnboardingBottomGap + OnboardingActionHeight
+                                        },
+                                    ),
+                            ) {
+                                when (shownPage) {
+                                    OnboardingPage.Audience -> AudiencePageContent(
+                                        selected = selectedAudience,
+                                        onSelect = { selectedAudience = it },
+                                    )
+                                    OnboardingPage.Birthday -> BirthdayPageContent(
+                                        minYear = minYear,
+                                        maxYear = maxYear,
+                                        year = year,
+                                        month = month,
+                                        day = effectiveDay,
+                                        maxDay = maxDay,
+                                        onYearChange = { year = it },
+                                        onMonthChange = { month = it },
+                                        onDayChange = { day = it },
+                                    )
+                                    OnboardingPage.DaysLived -> DaysLivedPageContent(
+                                        daysLived = ChronoUnit.DAYS.between(birthday, today).coerceAtLeast(0L),
+                                        birthday = birthday,
+                                    )
+                                    OnboardingPage.Recall -> {
+                                        val shownStep = recallStep
+                                        RecallPageContent(
+                                            today = today,
+                                            recallStep = shownStep,
+                                            answers = recallAnswers,
+                                            answersEnabled = page == OnboardingPage.Recall && !recallAnswerPending,
+                                            onSelectRecall = { option ->
+                                                if (page == OnboardingPage.Recall && recallStep == shownStep && !recallAnswerPending) {
+                                                    recallAnswers = recallAnswers.copyOf().apply {
+                                                        this[shownStep.ordinal] = option.ordinal
+                                                    }
+                                                    recallAnswerPending = true
+                                                }
+                                            },
+                                        )
+                                    }
+                                    OnboardingPage.RecallSummary -> RecallSummaryPage(recallAnswers)
+                                    OnboardingPage.Welcome, OnboardingPage.Reflection -> Unit
+                                }
+                            }
+                        }
+                    }
                 }
-            },
-            label = "OnboardingScreenStageTransition",
-        ) { currentStage ->
-            when (currentStage) {
-                OnboardingScreenStage.Welcome -> WelcomeStage(
-                    onBegin = { screenStage = OnboardingScreenStage.Questions },
+            }
+
+            OnboardingHeader(
+                page = page,
+                recallStep = recallStep,
+                onBack = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    handleBack()
+                },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+
+            OnboardingCta(
+                label = if (opened) page.actionRes else null,
+                forward = forward,
+                amber = page == OnboardingPage.RecallSummary,
+                enabled = page != OnboardingPage.Audience || selectedAudience != null,
+                onClick = ::handleAction,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .safeDrawingPadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = OnboardingBottomGap),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OnboardingHeader(
+    page: OnboardingPage,
+    recallStep: RecallDepthStep,
+    onBack: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = DayFramesTheme.colors
+    val backInteraction = remember { MutableInteractionSource() }
+    val total = OnboardingPage.RecallSummary.ordinal
+    val step = page.ordinal.coerceIn(1, total)
+    val arrive = fadeIn(tween(520, 120, OnboardingMotion.Arrive))
+    val depart = fadeOut(tween(OnboardingMotion.DepartMillis, easing = OnboardingMotion.Depart))
+    val overPhoto by animateFloatAsState(
+        targetValue = if (page == OnboardingPage.Reflection) 1f else 0f,
+        animationSpec = OnboardingMotion.state(520),
+        label = "HeaderOverPhoto",
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .safeDrawingPadding()
+            .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 12.dp)
+            .height(40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AnimatedVisibility(visible = page != OnboardingPage.Welcome, enter = arrive, exit = depart) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .softPress(backInteraction, pressedScale = 0.9f)
+                    .clip(CircleShape)
+                    .drawBehind { drawRect(colors.bgScrim, alpha = overPhoto) }
+                    .clickable(
+                        interactionSource = backInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onBack,
+                    ),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_dl_chevron_left),
+                    contentDescription = stringResource(R.string.onboarding_back),
+                    tint = lerp(colors.textSecondary, colors.textPrimary, overPhoto),
+                    modifier = Modifier
+                        .size(20.dp)
+                        // Flush with the margin on plain pages, centred in its disc over a photo.
+                        .offset { IntOffset((10.dp.toPx() * overPhoto).toInt(), 0) },
                 )
-                OnboardingScreenStage.Questions -> OnboardingQuestionsScreen(
-                    today = today,
-                    onBackToWelcome = { screenStage = OnboardingScreenStage.Welcome },
-                    onFinish = { birthday, audience ->
-                        OnboardingPreferences.saveBirthday(context, birthday)
-                        OnboardingPreferences.saveAudience(context, audience.name)
-                        OnboardingPreferences.markCompletedOnly(context)
-                        onCompleted()
-                    },
-                )
+            }
+        }
+        AnimatedVisibility(
+            visible = page != OnboardingPage.Welcome && page != OnboardingPage.Reflection,
+            modifier = Modifier.weight(1f),
+            enter = arrive,
+            exit = depart,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    repeat(total) { index ->
+                        val fill = animateFloatAsState(
+                            targetValue = when {
+                                index + 1 > step -> 0f
+                                page == OnboardingPage.Recall && index + 1 == step ->
+                                    (recallStep.ordinal + 1f) / RecallDepthStep.entries.size
+                                else -> 1f
+                            },
+                            animationSpec = OnboardingMotion.state(700),
+                            label = "StepFill",
+                        )
+                        val strength = animateFloatAsState(
+                            targetValue = if (index + 1 < step) 0.55f else 1f,
+                            animationSpec = OnboardingMotion.state(700),
+                            label = "StepStrength",
+                        )
+                        Spacer(
+                            Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .drawBehind {
+                                    drawRect(colors.strokeStrong)
+                                    val width = size.width * fill.value
+                                    drawRoundRect(
+                                        color = colors.accentAmber,
+                                        topLeft = Offset(
+                                            if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width,
+                                            0f,
+                                        ),
+                                        size = Size(width, size.height),
+                                        cornerRadius = CornerRadius(size.height / 2f),
+                                        alpha = strength.value,
+                                    )
+                                },
+                        )
+                    }
+                }
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = { rollTransition(targetState > initialState).using(null) },
+                    label = "StepNumber",
+                ) { number ->
+                    Text(
+                        text = stringResource(R.string.onboarding_step_count, number, total),
+                        style = DayFramesTheme.typography.footnote,
+                        color = colors.textSecondary,
+                    )
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WelcomeStage(onBegin: () -> Unit) {
+private fun WelcomePage() {
     val context = LocalContext.current
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
     val haptic = LocalHapticFeedback.current
-    val animated = motionEnabled()
     val languageInteraction = remember { MutableInteractionSource() }
 
     var selectedLanguageCode by rememberSaveable {
@@ -308,13 +580,21 @@ private fun WelcomeStage(onBegin: () -> Unit) {
     val activeLanguage = OnboardingLanguages.firstOrNull { it.code == selectedLanguageCode }
         ?: OnboardingLanguages.first()
 
-    Box(Modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(R.drawable.onboarding_welcome_hero),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-        )
+    val heroOffset = pageOffset(arriveMillis = 1600, departMillis = 240)
+    val hero = LocalOnboardingArt.current?.get(R.drawable.onboarding_welcome_hero)
+
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - abs(heroOffset.value) }) {
+        if (hero != null) {
+            Image(
+                bitmap = hero,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = 1f + 0.08f * abs(heroOffset.value)
+                    scaleY = scaleX
+                },
+                contentScale = ContentScale.Crop,
+            )
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -336,13 +616,14 @@ private fun WelcomeStage(onBegin: () -> Unit) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .pressScale(languageInteraction, enabled = animated)
+                    .reveal(order = 5, distance = 8.dp)
+                    .softPress(languageInteraction, pressedScale = 0.95f)
                     .clip(CircleShape)
                     .background(Color(0x99141416))
                     .border(1.dp, Color(0x33FFFFFF), CircleShape)
                     .clickable(
                         interactionSource = languageInteraction,
-                        indication = ripple(bounded = true),
+                        indication = null,
                         role = Role.Button,
                     ) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -358,36 +639,35 @@ private fun WelcomeStage(onBegin: () -> Unit) {
                     tint = colors.textPrimary,
                     modifier = Modifier.size(13.dp),
                 )
-                Text(
-                    text = activeLanguage.nativeName,
-                    fontFamily = InterFont,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.textPrimary,
-                )
+                AnimatedContent(
+                    targetState = activeLanguage.nativeName,
+                    transitionSpec = {
+                        rollTransition(forward = true).using(
+                            SizeTransform(clip = false) { _, _ -> OnboardingMotion.state(420) },
+                        )
+                    },
+                    label = "LanguageName",
+                ) { name ->
+                    Text(
+                        text = name,
+                        fontFamily = InterFont,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary,
+                    )
+                }
             }
 
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-                    .enterSoftly(offsetDp = 12.dp),
+                    .padding(bottom = 10.dp + OnboardingActionHeight + 24.dp),
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                Text(stringResource(R.string.dayline_wordmark), style = typography.brandWordmarkLarge, color = colors.textPrimary)
+                Text(stringResource(R.string.dayline_wordmark), style = typography.brandWordmarkLarge, color = colors.textPrimary, modifier = Modifier.reveal(order = 4, blur = 12.dp))
                 Spacer(Modifier.height(16.dp))
-                Text(stringResource(R.string.dayline_welcome_headline), style = typography.displayTitle2, color = colors.textPrimary)
-                Spacer(Modifier.height(24.dp))
-                DaylinePillButton(
-                    label = stringResource(R.string.dayline_lets_begin),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onBegin()
-                    },
-                    style = DaylinePillStyle.Primary,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Text(stringResource(R.string.dayline_welcome_headline), style = typography.displayTitle2, color = colors.textPrimary, modifier = Modifier.reveal(order = 6, blur = 12.dp))
             }
         }
     }
@@ -414,7 +694,7 @@ private fun LanguagePickerSheet(
 ) {
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
-    val animated = motionEnabled()
+    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var pendingCode by remember(currentCode) { mutableStateOf(currentCode) }
@@ -465,26 +745,26 @@ private fun LanguagePickerSheet(
                     val interaction = remember { MutableInteractionSource() }
                     val bgColor by animateColorAsState(
                         targetValue = if (isSelected) Color(0xFF2B2112) else Color(0xFF141416),
-                        animationSpec = if (animated) tween(180) else snap(),
+                        animationSpec = OnboardingMotion.state(),
                         label = "LanguageCardBg",
                     )
                     val borderColor by animateColorAsState(
                         targetValue = if (isSelected) colors.accentAmber else Color(0xFF232327),
-                        animationSpec = if (animated) tween(180) else snap(),
+                        animationSpec = OnboardingMotion.state(),
                         label = "LanguageCardBorder",
                     )
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .pressScale(interaction, enabled = animated)
+                            .softPress(interaction, pressedScale = 0.98f)
                             .clip(RoundedCornerShape(18.dp))
                             .background(bgColor)
                             .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(18.dp))
                             .selectable(
                                 selected = isSelected,
                                 interactionSource = interaction,
-                                indication = ripple(bounded = true),
+                                indication = null,
                                 role = Role.RadioButton,
                             ) {
                                 if (!isSelected) {
@@ -516,25 +796,32 @@ private fun LanguagePickerSheet(
                             }
                         }
 
+                        val dot = animateFloatAsState(
+                            targetValue = if (isSelected) 1f else 0f,
+                            animationSpec = spring(0.75f, 420f),
+                            label = "LanguageDot",
+                        )
+                        val ringColor by animateColorAsState(
+                            targetValue = if (isSelected) colors.accentAmber else colors.strokeStrong,
+                            animationSpec = OnboardingMotion.state(),
+                            label = "LanguageRing",
+                        )
                         Box(
                             modifier = Modifier
                                 .size(22.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    width = if (isSelected) 2.dp else 1.5.dp,
-                                    color = if (isSelected) colors.accentAmber else colors.strokeStrong,
-                                    shape = CircleShape,
-                                ),
+                                .border(2.dp, ringColor, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (isSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(11.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accentAmber),
-                                )
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(11.dp)
+                                    .graphicsLayer {
+                                        scaleX = dot.value.coerceAtLeast(0f)
+                                        scaleY = scaleX
+                                        alpha = dot.value.coerceIn(0f, 1f)
+                                    }
+                                    .background(colors.accentAmber, CircleShape),
+                            )
                         }
                     }
                 }
@@ -543,7 +830,10 @@ private fun LanguagePickerSheet(
             Spacer(Modifier.height(8.dp))
             DaylinePillButton(
                 label = "Save",
-                onClick = { onSave(pendingCode) },
+                onClick = {
+                    // Let the sheet slide away before it leaves composition.
+                    scope.launch { sheetState.hide() }.invokeOnCompletion { onSave(pendingCode) }
+                },
                 style = DaylinePillStyle.Primary,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -569,502 +859,165 @@ private fun highlightTitleWord(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
-@Composable
-private fun OnboardingQuestionsScreen(
-    today: LocalDate,
-    onBackToWelcome: () -> Unit,
-    onFinish: (LocalDate, PhotoAudienceOption) -> Unit,
-) {
-    val colors = DayFramesTheme.colors
-    val animated = motionEnabled()
-    val haptic = LocalHapticFeedback.current
-    val layoutDirectionSign = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-    val backInteraction = remember { MutableInteractionSource() }
-
-    var page by rememberSaveable { mutableStateOf(OnboardingQuestionPage.Audience) }
-
-    val minYear = today.year - 100
-    val maxYear = today.year
-    val defaultDate = LocalDate.of(2003, 6, 16).let { if (it.isAfter(today)) today else it }
-
-    var year by rememberSaveable { mutableIntStateOf(defaultDate.year.coerceIn(minYear, maxYear)) }
-    var month by rememberSaveable { mutableIntStateOf(defaultDate.monthValue) }
-    var day by rememberSaveable { mutableIntStateOf(defaultDate.dayOfMonth) }
-    var selectedAudience by rememberSaveable { mutableStateOf<PhotoAudienceOption?>(null) }
-    var recallStep by rememberSaveable { mutableStateOf(RecallDepthStep.LastYear) }
-    var recallAnswers by rememberSaveable {
-        mutableStateOf(IntArray(RecallDepthStep.entries.size) { -1 })
-    }
-    var recallAnswerPending by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(page, recallStep, recallAnswerPending, animated) {
-        if (page == OnboardingQuestionPage.Recall && recallAnswerPending) {
-            // Let the selected answer register before advancing.
-            if (animated) delay(180L)
-            if (!recallAnswerPending) return@LaunchedEffect
-            val nextStep = RecallDepthStep.entries.getOrNull(recallStep.ordinal + 1)
-            if (nextStep == null) {
-                page = OnboardingQuestionPage.RecallSummary
-            } else {
-                recallStep = nextStep
-            }
-            recallAnswerPending = false
-        }
-    }
-
-    val maxDay = daysInMonth(year, month)
-    val effectiveDay = day.coerceAtMost(maxDay)
-    LaunchedEffect(effectiveDay) {
-        if (day != effectiveDay) {
-            day = effectiveDay
-        }
-    }
-
-    fun handleBack() {
-        recallAnswerPending = false
-        when (page) {
-            OnboardingQuestionPage.Audience -> onBackToWelcome()
-            OnboardingQuestionPage.Birthday -> page = OnboardingQuestionPage.Audience
-            OnboardingQuestionPage.DaysLived -> page = OnboardingQuestionPage.Birthday
-            OnboardingQuestionPage.Recall -> when (recallStep) {
-                RecallDepthStep.LastYear -> page = OnboardingQuestionPage.DaysLived
-                RecallDepthStep.LastMonth -> recallStep = RecallDepthStep.LastYear
-                RecallDepthStep.LastWeek -> recallStep = RecallDepthStep.LastMonth
-            }
-            OnboardingQuestionPage.RecallSummary -> page = OnboardingQuestionPage.Recall
-            OnboardingQuestionPage.Reflection -> page = OnboardingQuestionPage.RecallSummary
-        }
-    }
-
-    BackHandler { handleBack() }
-
-    val morphBoundsTransform = remember {
-        BoundsTransform { _, _ ->
-            spring(dampingRatio = 0.86f, stiffness = 300f)
-        }
-    }
-
-    val showMilestone = page == OnboardingQuestionPage.Reflection
-    val questionPage = if (showMilestone) OnboardingQuestionPage.RecallSummary else page
-
-    AnimatedContent(
-        targetState = showMilestone,
-        modifier = Modifier.fillMaxSize(),
-        transitionSpec = {
-            if (animated) {
-                val direction = if (targetState) 1 else -1
-                val enter = fadeIn(tween(270, delayMillis = 35)) +
-                    slideInVertically(tween(320, easing = FastOutSlowInEasing)) { direction * it / 18 }
-                val exit = fadeOut(tween(180)) +
-                    slideOutVertically(tween(230, easing = FastOutSlowInEasing)) { -direction * it / 24 }
-                (enter togetherWith exit).using(null)
-            } else {
-                (EnterTransition.None togetherWith ExitTransition.None).using(null)
-            }
-        },
-        label = "OnboardingFinishTransition",
-    ) { finishing ->
-        if (finishing) {
-            val birthday = minOf(LocalDate.of(year, month, effectiveDay), today)
-            MemoryMilestoneScreen(
-                today = today,
-                birthday = birthday,
-                onBack = ::handleBack,
-                onStart = {
-                    val audience = selectedAudience ?: PhotoAudienceOption.ForMe
-                    onFinish(birthday, audience)
-                },
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding(),
-            ) {
-                // Shared top bar stays anchored while components transform
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .pressScale(backInteraction, enabled = animated)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = backInteraction,
-                                indication = ripple(bounded = true),
-                                role = Role.Button,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    handleBack()
-                                },
-                            ),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_dl_chevron_left),
-                            contentDescription = stringResource(R.string.onboarding_back),
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    val step = questionPage.ordinal + 1
-                    val total = OnboardingQuestionPage.RecallSummary.ordinal + 1
-                    Row(
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        repeat(total) { index ->
-                            val tint by animateColorAsState(
-                                targetValue = when {
-                                    index + 1 == step -> colors.accentAmber
-                                    index + 1 < step -> colors.accentAmber.copy(alpha = 0.55f)
-                                    else -> colors.strokeStrong
-                                },
-                                animationSpec = if (animated) tween(200) else snap(),
-                                label = "StepColor",
-                            )
-                            Spacer(Modifier.weight(1f).height(4.dp).background(tint, CircleShape))
-                        }
-                    }
-                    AnimatedContent(
-                        targetState = step,
-                        transitionSpec = {
-                            if (animated) {
-                                val direction = if (targetState > initialState) 1 else -1
-                                val enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { direction * it / 3 }
-                                val exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { -direction * it / 3 }
-                                (enter togetherWith exit).using(null)
-                            } else {
-                                (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                            }
-                        },
-                        label = "OnboardingStepNumber",
-                    ) { number ->
-                        Text(
-                            text = stringResource(R.string.onboarding_step_count, number, total),
-                            style = DayFramesTheme.typography.footnote,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
-
-                // Size each question for its own footer so button transitions do not resize the content.
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    // SharedTransitionLayout morphs matching components smoothly between pages
-                    SharedTransitionLayout(
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        AnimatedContent(
-                            targetState = questionPage,
-                            modifier = Modifier.fillMaxSize(),
-                            transitionSpec = {
-                                if (!animated) {
-                                    (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                                } else if (
-                                    initialState == OnboardingQuestionPage.Birthday ||
-                                    targetState == OnboardingQuestionPage.Birthday
-                                ) {
-                                    (fadeIn(tween(220, delayMillis = 35)) togetherWith fadeOut(tween(160)))
-                                        .using(null)
-                                } else {
-                                    val direction = if (targetState.ordinal > initialState.ordinal) {
-                                        layoutDirectionSign
-                                    } else {
-                                        -layoutDirectionSign
-                                    }
-                                    val enter = fadeIn(tween(260, delayMillis = 30)) +
-                                        slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { direction * it / 16 }
-                                    val exit = fadeOut(tween(170)) +
-                                        slideOutHorizontally(tween(210, easing = FastOutSlowInEasing)) { -direction * it / 20 }
-                                    (enter togetherWith exit).using(null)
-                                }
-                            },
-                            label = "QuestionPageMorph",
-                        ) questionScene@ { currentPage ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(
-                                        start = 20.dp,
-                                        end = 20.dp,
-                                        bottom = if (currentPage == OnboardingQuestionPage.Recall) {
-                                            0.dp
-                                        } else {
-                                            OnboardingActionHeight
-                                        },
-                                    ),
-                            ) {
-                                when (currentPage) {
-                                    OnboardingQuestionPage.Audience -> AudiencePageContent(
-                                        selected = selectedAudience,
-                                        onSelect = { selectedAudience = it },
-                                        sharedTransitionScope = this@SharedTransitionLayout,
-                                        animatedVisibilityScope = this@questionScene,
-                                        boundsTransform = morphBoundsTransform,
-                                    )
-                                    OnboardingQuestionPage.Birthday -> BirthdayPageContent(
-                                        minYear = minYear,
-                                        maxYear = maxYear,
-                                        year = year,
-                                        month = month,
-                                        day = effectiveDay,
-                                        maxDay = maxDay,
-                                        onYearChange = { year = it },
-                                        onMonthChange = { month = it },
-                                        onDayChange = { day = it },
-                                        sharedTransitionScope = this@SharedTransitionLayout,
-                                        animatedVisibilityScope = this@questionScene,
-                                        boundsTransform = morphBoundsTransform,
-                                    )
-                                    OnboardingQuestionPage.DaysLived -> {
-                                        val safeDay = effectiveDay.coerceAtMost(daysInMonth(year, month))
-                                        val picked = LocalDate.of(year, month, safeDay)
-                                        val safeDate = if (picked.isAfter(today)) today else picked
-                                        val totalDays = ChronoUnit.DAYS.between(safeDate, today).coerceAtLeast(0L)
-                                        DaysLivedPageContent(
-                                            daysLived = totalDays,
-                                            birthday = safeDate,
-                                            cardModifier = Modifier.morphBounds(
-                                                "primaryCard",
-                                                animated,
-                                                this@SharedTransitionLayout,
-                                                this@questionScene,
-                                                morphBoundsTransform,
-                                            ),
-                                        )
-                                    }
-                                    OnboardingQuestionPage.Recall -> {
-                                        val shownStep = recallStep
-                                        RecallPageContent(
-                                            today = today,
-                                            recallStep = shownStep,
-                                            answers = recallAnswers,
-                                            answersEnabled = page == OnboardingQuestionPage.Recall && !recallAnswerPending,
-                                            onSelectRecall = { option ->
-                                                if (page == OnboardingQuestionPage.Recall && recallStep == shownStep && !recallAnswerPending) {
-                                                    recallAnswers = recallAnswers.copyOf().apply {
-                                                        this[shownStep.ordinal] = option.ordinal
-                                                    }
-                                                    recallAnswerPending = true
-                                                }
-                                            },
-                                        )
-                                    }
-                                    OnboardingQuestionPage.RecallSummary -> RecallSummaryPage(recallAnswers)
-                                    OnboardingQuestionPage.Reflection -> Unit
-                                }
-                            }
-                        }
-                    }
-
-                    AnimatedContent(
-                        targetState = questionPage,
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                        transitionSpec = {
-                            if (animated) {
-                                (fadeIn(tween(200, delayMillis = 45)) togetherWith fadeOut(tween(130)))
-                                    .using(null)
-                            } else {
-                                (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                            }
-                        },
-                        label = "OnboardingAction",
-                    ) { shownPage ->
-                        val ctaLabel = when (shownPage) {
-                            OnboardingQuestionPage.Audience -> R.string.onboarding_continue
-                            OnboardingQuestionPage.Birthday -> R.string.dayline_count_my_days
-                            OnboardingQuestionPage.DaysLived -> R.string.onboarding_reflect_continue
-                            OnboardingQuestionPage.RecallSummary -> R.string.onboarding_recall_summary_continue
-                            OnboardingQuestionPage.Recall, OnboardingQuestionPage.Reflection -> null
-                        }
-                        if (ctaLabel != null) {
-                            DaylinePillButton(
-                                label = stringResource(ctaLabel),
-                                onClick = action@ {
-                                    if (page != shownPage) return@action
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    when (page) {
-                                        OnboardingQuestionPage.Audience -> page = OnboardingQuestionPage.Birthday
-                                        OnboardingQuestionPage.Birthday -> page = OnboardingQuestionPage.DaysLived
-                                        OnboardingQuestionPage.DaysLived -> {
-                                            recallStep = RecallDepthStep.LastYear
-                                            page = OnboardingQuestionPage.Recall
-                                        }
-                                        OnboardingQuestionPage.RecallSummary -> page = OnboardingQuestionPage.Reflection
-                                        OnboardingQuestionPage.Recall, OnboardingQuestionPage.Reflection -> Unit
-                                    }
-                                },
-                                enabled = page == shownPage &&
-                                    (shownPage != OnboardingQuestionPage.Audience || selectedAudience != null),
-                                style = if (shownPage == OnboardingQuestionPage.RecallSummary) {
-                                    DaylinePillStyle.Amber
-                                } else {
-                                    DaylinePillStyle.Primary
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                                    .height(OnboardingActionHeight),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-        }
-    }
-}
-
 @Composable
 private fun DaysLivedPageContent(
     daysLived: Long,
     birthday: LocalDate,
-    cardModifier: Modifier,
 ) {
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
-    val animated = motionEnabled()
-    val counter = remember(daysLived) { Animatable(if (animated) 0f else daysLived.toFloat()) }
-    var countFinished by remember(daysLived) { mutableStateOf(false) }
-    LaunchedEffect(daysLived, animated) {
-        if (animated) {
-            counter.animateTo(
-                targetValue = daysLived.toFloat(),
-                animationSpec = tween(720, delayMillis = 180, easing = FastOutSlowInEasing),
-            )
-        } else {
-            counter.snapTo(daysLived.toFloat())
-        }
-        countFinished = true
-    }
-    val locale = Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val birthdayLabel = remember(birthday, locale) {
         birthday.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
     }
-    val formatter = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    val fullCount = remember(daysLived, formatter) { formatter.format(daysLived) }
+    val fullCount = remember(daysLived, locale) { NumberFormat.getIntegerInstance(locale).format(daysLived) }
     val countLabel = stringResource(R.string.dayline_days_youve_lived)
+    val weeks = (daysLived / 7).toInt().coerceAtLeast(1)
+
+    // The weeks fill in with the count, then most of them slip away as the question arrives.
+    val lived = remember(daysLived) { Animatable(0f) }
+    val faded = remember(daysLived) { Animatable(0f) }
+    LaunchedEffect(daysLived) {
+        lived.animateTo(1f, tween(1500, 250, CubicBezierEasing(0.45f, 0f, 0.2f, 1f)))
+        faded.animateTo(1f, tween(1300, 350, CubicBezierEasing(0.4f, 0f, 0.2f, 1f)))
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val numberSize = with(LocalDensity.current) { minOf(88.sp.toPx(), maxWidth.toPx() * 0.25f).toSp() }
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = maxHeight)
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(top = 20.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
-            val cardShape = RoundedCornerShape(24.dp)
             Column(
-                modifier = cardModifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(colors.accentAmber.copy(alpha = 0.14f), Color.Transparent),
-                        ),
-                    )
-                    .border(1.dp, colors.accentAmber.copy(alpha = 0.28f), cardShape)
-                    .padding(horizontal = 16.dp, vertical = 26.dp),
+                modifier = Modifier
+                    .reveal(blur = 10.dp)
+                    .clearAndSetSemantics { contentDescription = "$fullCount $countLabel" },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(colors.accentAmber.copy(alpha = 0.13f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_dl_calendar),
-                        contentDescription = null,
-                        tint = colors.accentAmber,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
+                RollingNumber(
+                    text = fullCount,
+                    style = typography.displayFavorites.copy(
+                        fontSize = numberSize,
+                        lineHeight = numberSize * 1.1f,
+                    ),
+                    color = colors.textPrimary,
+                )
                 Text(
-                    text = stringResource(R.string.onboarding_days_since, birthdayLabel),
-                    style = typography.footnote,
-                    color = colors.textSecondary,
+                    text = stringResource(R.string.onboarding_days_lived_caption),
+                    style = typography.headline,
+                    color = colors.textPrimary,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(14.dp))
-                Column(
-                    modifier = Modifier.clearAndSetSemantics { contentDescription = "$fullCount $countLabel" },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = formatter.format(counter.value.toLong()),
-                        style = typography.displayFavorites.copy(
-                            fontSize = 56.sp,
-                            lineHeight = 62.sp,
-                            letterSpacing = (-1).sp,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = colors.accentAmber,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = countLabel,
-                        style = typography.footnote,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                }
             }
-
-            val showPrompt = countFinished || !animated
-            val promptProgress by animateFloatAsState(
-                targetValue = if (showPrompt) 1f else 0f,
-                animationSpec = if (animated) tween(260, easing = FastOutSlowInEasing) else snap(),
-                label = "DaysLivedPrompt",
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.onboarding_days_since, birthdayLabel),
+                style = typography.footnote,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.reveal(order = 1),
             )
-            Box(
+
+            WeeksField(
+                weeks = weeks,
+                lived = { lived.value },
+                faded = { faded.value },
                 modifier = Modifier
-                    .padding(top = 16.dp)
+                    .reveal(order = 2, distance = 12.dp)
+                    .padding(top = 28.dp, bottom = 14.dp)
+                    .weight(1f)
+                    .fillMaxWidth(),
+            )
+
+            Text(
+                text = stringResource(R.string.onboarding_days_dot_legend),
+                style = typography.footnote,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.reveal(order = 4),
+            )
+            Text(
+                text = stringResource(R.string.onboarding_days_reflection),
+                style = typography.displayTitle2.copy(fontSize = 26.sp, lineHeight = 32.sp),
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .reveal(order = 0)
+                    .padding(top = 24.dp)
                     .graphicsLayer {
-                        alpha = promptProgress
-                        translationY = 8.dp.toPx() * (1f - promptProgress)
-                    }
-                    .then(if (!showPrompt) Modifier.clearAndSetSemantics {} else Modifier),
-            ) {
-                val promptShape = RoundedCornerShape(20.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.bgRaised, promptShape)
-                        .border(1.dp, colors.strokeHairline, promptShape)
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .background(colors.accentAmber.copy(alpha = 0.14f), CircleShape)
-                            .clearAndSetSemantics {},
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(text = "🤔", fontSize = 19.sp, lineHeight = 24.sp)
-                    }
-                    Text(
-                        text = stringResource(R.string.onboarding_days_reflection),
-                        style = typography.headline,
-                        color = colors.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+                        val shown = OnboardingMotion.Arrive.transform((faded.value * 1.4f).coerceAtMost(1f))
+                        alpha = shown
+                        translationY = 16.dp.toPx() * (1f - shown)
+                        val radius = 10.dp.toPx() * (1f - shown)
+                        renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
+                    },
+            )
         }
     }
 }
 
+/** A life so far: one dot for every week, the same scattered few staying lit as the rest fade. */
+@Composable
+private fun WeeksField(
+    weeks: Int,
+    lived: () -> Float,
+    faded: () -> Float,
+    modifier: Modifier,
+) {
+    val colors = DayFramesTheme.colors
+    Spacer(
+        modifier.drawWithCache {
+            // The largest grid whose cells still hold every week.
+            var cell = minOf(16.dp.toPx(), size.width / 8f)
+            while ((size.width / cell).toInt() * (size.height / cell).toInt() < weeks && cell > 2f) {
+                cell -= 0.1f
+            }
+            val columns = (size.width / cell).toInt().coerceAtLeast(1)
+            val rows = (weeks + columns - 1) / columns
+            val left = (size.width - minOf(columns, weeks) * cell) / 2f + cell / 2f
+            val top = ((size.height - rows * cell) / 2f).coerceAtLeast(0f) + cell / 2f
+            val dot = cell * 0.5f
+            fun place(week: Int): Offset {
+                val column = week % columns
+                val x = left + column * cell
+                return Offset(
+                    if (layoutDirection == LayoutDirection.Ltr) x else size.width - x,
+                    top + week / columns * cell,
+                )
+            }
+            val random = Random(weeks)
+            val (kept, lost) = (0 until weeks).partition { random.nextFloat() < 0.035f }
+            val keptDots = kept.map(::place)
+            val lostDots = lost.map(::place)
+            fun countBefore(list: List<Int>, week: Int): Int =
+                list.binarySearch(week).let { if (it < 0) -it - 1 else it }
+            val wave = maxOf(1, weeks / 10)
+
+            onDrawBehind {
+                val front = lived() * (weeks + wave)
+                val solid = (front - wave).toInt().coerceIn(0, weeks)
+                val amber = colors.accentAmber
+                val lostColor = lerp(amber, colors.strokeStrong, faded())
+                val lostSolid = countBefore(lost, solid)
+                val keptSolid = countBefore(kept, solid)
+                drawPoints(lostDots.subList(0, lostSolid), PointMode.Points, lostColor, dot, StrokeCap.Round)
+                // The wave front, where dots are still growing in.
+                for (week in solid until minOf(weeks, front.toInt() + 1)) {
+                    val grown = ((front - week) / wave).coerceIn(0f, 1f)
+                    drawCircle(amber, dot / 2f * (0.4f + 0.6f * grown), place(week), alpha = grown)
+                }
+                val keptSize = dot * (1f + 0.5f * faded())
+                val visibleKept = keptDots.subList(0, keptSolid)
+                if (faded() > 0f) {
+                    drawPoints(visibleKept, PointMode.Points, amber, keptSize * 2f, StrokeCap.Round, alpha = 0.16f * faded())
+                }
+                drawPoints(visibleKept, PointMode.Points, amber, keptSize, StrokeCap.Round)
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun RecallPageContent(
     today: LocalDate,
@@ -1075,7 +1028,6 @@ private fun RecallPageContent(
 ) {
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
-    val animated = motionEnabled()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sectionGap = (maxHeight * 0.06f).coerceIn(28.dp, 44.dp)
@@ -1091,7 +1043,7 @@ private fun RecallPageContent(
             RecallPhotoTimeline(
                 answers = answers,
                 activeStep = recallStep,
-                modifier = Modifier.widthIn(max = 336.dp).fillMaxWidth(),
+                modifier = Modifier.reveal(unclipped = true).widthIn(max = 336.dp).fillMaxWidth(),
             )
 
             Spacer(Modifier.height(8.dp))
@@ -1100,36 +1052,30 @@ private fun RecallPageContent(
                 style = typography.displayTitle2.copy(fontSize = 24.sp, lineHeight = 30.sp),
                 color = colors.textPrimary,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.reveal(order = 1, blur = 8.dp),
             )
 
             Spacer(Modifier.height(sectionGap))
-            AnimatedContent(
-                targetState = recallStep,
+            val stepTransition = updateTransition(recallStep, label = "RecallQuestion")
+            val direction = with(stepTransition.segment) {
+                if (targetState.ordinal >= initialState.ordinal) 1 else -1
+            }
+            stepTransition.AnimatedContent(
+                // The text animates itself with this transition; see Modifier.reveal.
                 transitionSpec = {
-                    if (animated) {
-                        val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                        val enter = fadeIn(tween(260, delayMillis = 45)) +
-                            slideInVertically(tween(320, easing = FastOutSlowInEasing)) { height ->
-                                direction * height / 5
-                            }
-                        val exit = fadeOut(tween(170)) +
-                            slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { height ->
-                                -direction * height / 5
-                            }
-                        (enter togetherWith exit).using(
-                            SizeTransform(clip = false) { _, _ -> tween(320, easing = FastOutSlowInEasing) },
-                        )
-                    } else {
-                        (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                    }
+                    (EnterTransition.None togetherWith ExitTransition.None).using(
+                        SizeTransform(clip = false) { _, _ -> OnboardingMotion.state(420) },
+                    )
                 },
                 contentAlignment = Alignment.TopCenter,
                 modifier = Modifier
+                    .reveal(order = 2, unclipped = true)
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                label = "RecallQuestion",
             ) { step ->
+                val scene = this
+                val motion = remember(scene, direction) { PageMotion(scene, direction) }
                 val locale = LocalConfiguration.current.locales[0]
                 val date = step.dateFrom(today)
                 val dateLabel = when (step) {
@@ -1148,60 +1094,44 @@ private fun RecallPageContent(
                 val highlightedQuestion = remember(fullQuestion, timePhrase, colors.accentAmber) {
                     highlightTitleWord(fullQuestion, timePhrase, colors.accentAmber)
                 }
-                val shouldType = remember(step) { transition.currentState == EnterExitState.PreEnter }
-                val typing = remember(step, fullQuestion) { Animatable(if (animated && shouldType) 0f else 1f) }
-                LaunchedEffect(typing, animated) {
-                    if (animated && shouldType) {
-                        typing.animateTo(1f, tween(560, delayMillis = 85, easing = LinearEasing))
-                    } else {
-                        typing.snapTo(1f)
-                    }
-                }
-                val characterCount = fullQuestion.codePointCount(0, fullQuestion.length)
-                val visibleLength = fullQuestion.offsetByCodePoints(0, (typing.value * characterCount).toInt())
-                val displayQuestion = if (visibleLength == fullQuestion.length) {
-                    highlightedQuestion
-                } else {
-                    // Keep the full question laid out so the answer row stays still while the text types in.
-                    buildAnnotatedString {
-                        append(highlightedQuestion)
-                        addStyle(SpanStyle(color = Color.Transparent), visibleLength, fullQuestion.length)
-                    }
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .background(colors.bgControl, CircleShape)
-                            .border(1.dp, colors.strokeStrong, CircleShape)
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                CompositionLocalProvider(LocalPageMotion provides motion) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_dl_calendar),
-                            contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .reveal(order = 0, distance = 16.dp)
+                                .background(colors.bgControl, CircleShape)
+                                .border(1.dp, colors.strokeStrong, CircleShape)
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_dl_calendar),
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = dateLabel,
+                                style = typography.footnote.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.textPrimary,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                         Text(
-                            text = dateLabel,
-                            style = typography.footnote.copy(fontWeight = FontWeight.SemiBold),
+                            text = highlightedQuestion,
+                            style = typography.displayTitle2.copy(fontSize = 26.sp, lineHeight = 32.sp),
                             color = colors.textPrimary,
                             textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .reveal(order = 1, distance = 20.dp, blur = 10.dp)
+                                .padding(horizontal = 8.dp)
+                                .clearAndSetSemantics { contentDescription = fullQuestion },
                         )
                     }
-                    Text(
-                        text = displayQuestion,
-                        style = typography.displayTitle2.copy(fontSize = 26.sp, lineHeight = 32.sp),
-                        color = colors.textPrimary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .clearAndSetSemantics { contentDescription = fullQuestion },
-                    )
                 }
             }
 
@@ -1214,12 +1144,12 @@ private fun RecallPageContent(
                     .selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                RecallOption.entries.forEach { option ->
+                RecallOption.entries.forEachIndexed { index, option ->
                     RecallOptionChip(
                         option = option,
                         selected = option.ordinal == answers[recallStep.ordinal],
                         enabled = answersEnabled,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        modifier = Modifier.reveal(order = 3 + index).weight(1f).fillMaxHeight(),
                         onClick = { onSelectRecall(option) },
                     )
                 }
@@ -1229,6 +1159,7 @@ private fun RecallPageContent(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun RecallPhotoTimeline(
     answers: IntArray,
@@ -1237,10 +1168,17 @@ private fun RecallPhotoTimeline(
 ) {
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
-    val animated = motionEnabled()
     val showingSummary = activeStep == null
     val steps = RecallDepthStep.entries
     val visibleCount = activeStep?.let { it.ordinal + 1 } ?: steps.size
+
+    // Between the last question and the summary the photos themselves travel, so their pose has to
+    // start from the other page's and ease into this one's.
+    val arrival = LocalPageMotion.current?.visibility?.transition?.animateFloat(
+        transitionSpec = { OnboardingMotion.glide() },
+        label = "RecallPhotoPose",
+    ) { state -> if (state == EnterExitState.PreEnter) 0f else 1f }
+    val fan = { if (showingSummary) arrival?.value ?: 1f else 1f - (arrival?.value ?: 1f) }
 
     BoxWithConstraints(modifier.padding(top = 12.dp)) {
         val spacing = 12.dp
@@ -1251,7 +1189,7 @@ private fun RecallPhotoTimeline(
             val position = step.ordinal - (visibleCount - 1) / 2f
             val horizontalOffset by animateDpAsState(
                 targetValue = (photoWidth + spacing) * position,
-                animationSpec = if (animated) tween(320, easing = FastOutSlowInEasing) else snap(),
+                animationSpec = OnboardingMotion.glide(),
                 label = "RecallPhotoPosition",
             )
             AnimatedVisibility(
@@ -1260,17 +1198,32 @@ private fun RecallPhotoTimeline(
                     .align(Alignment.TopCenter)
                     .offset { IntOffset(horizontalOffset.roundToPx(), 0) }
                     .width(photoWidth),
-                enter = if (animated) {
-                    fadeIn(tween(280, delayMillis = 40)) +
-                        scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.9f)
-                } else {
-                    EnterTransition.None
-                },
-                exit = if (animated) fadeOut(tween(150)) else ExitTransition.None,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None,
             ) {
-                val printRotation = if (showingSummary) (step.ordinal - 1) * 5f else 0f
+                // Not fadeIn: its offscreen layer would crop the raised photo's corners.
+                val shown = transition.animateFloat(
+                    transitionSpec = {
+                        if (targetState == EnterExitState.Visible) {
+                            tween(OnboardingMotion.ArriveMillis, 80, OnboardingMotion.Arrive)
+                        } else {
+                            tween(OnboardingMotion.DepartMillis, easing = OnboardingMotion.Depart)
+                        }
+                    },
+                    label = "RecallPhotoShown",
+                ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+                val focus = animateFloatAsState(
+                    targetValue = if (active) 1f else 0f,
+                    animationSpec = OnboardingMotion.glide(),
+                    label = "RecallPhotoFocus",
+                )
                 Column(
-                    modifier = Modifier.padding(
+                    modifier = Modifier.graphicsLayer {
+                        alpha = shown.value
+                        scaleX = 0.86f + 0.14f * shown.value
+                        scaleY = scaleX
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }.padding(
                         top = if (showingSummary && step != RecallDepthStep.LastMonth) 12.dp else 0.dp,
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1278,14 +1231,30 @@ private fun RecallPhotoTimeline(
                     RecallTimelinePhoto(
                         imageRes = step.photoRes,
                         answer = answer,
-                        active = active,
-                        modifier = Modifier.fillMaxWidth().graphicsLayer { rotationZ = printRotation },
+                        focus = {
+                            when {
+                                step != RecallDepthStep.LastWeek -> focus.value
+                                showingSummary -> 1f - fan()
+                                else -> focus.value * (1f - fan())
+                            }
+                        },
+                        modifier = Modifier
+                            .travelsBetweenPages(step)
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                if (visibleCount == steps.size) rotationZ = (step.ordinal - 1) * 5f * fan()
+                            },
                     )
                     Spacer(Modifier.height(if (showingSummary) 12.dp else 8.dp))
+                    val titleColor by animateColorAsState(
+                        targetValue = if (active) colors.accentAmber else colors.textPrimary,
+                        animationSpec = OnboardingMotion.state(420),
+                        label = "RecallPhotoTitle",
+                    )
                     Text(
                         text = stringResource(step.titleRes),
                         style = typography.footnote.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (active) colors.accentAmber else colors.textPrimary,
+                        color = titleColor,
                         textAlign = TextAlign.Center,
                     )
                     if (showingSummary && answer != null) {
@@ -1297,6 +1266,7 @@ private fun RecallPhotoTimeline(
                             color = if (remembered) colors.accentAmber else colors.textSecondary,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
+                                .reveal(order = 3 + step.ordinal, distance = 8.dp)
                                 .background(
                                     if (remembered) colors.accentAmber.copy(alpha = 0.13f) else colors.bgRaised,
                                     CircleShape,
@@ -1310,55 +1280,63 @@ private fun RecallPhotoTimeline(
     }
 }
 
-private val TornRecallPhotoShape = GenericShape { size, _ ->
-    val width = size.width
-    val height = size.height
-    moveTo(0f, height * 0.08f)
-    lineTo(width * 0.08f, 0f)
-    lineTo(width * 0.92f, 0f)
-    lineTo(width, height * 0.08f)
-    lineTo(width, height * 0.66f)
-    lineTo(width * 0.88f, height * 0.73f)
-    lineTo(width * 0.91f, height * 0.80f)
-    lineTo(width * 0.76f, height * 0.84f)
-    lineTo(width * 0.79f, height * 0.92f)
-    lineTo(width * 0.66f, height)
-    lineTo(width * 0.08f, height)
-    lineTo(0f, height * 0.92f)
-    close()
+/** The photo's rounded outline with a bite torn from its lower corner; [tear] opens the bite. */
+private class TornPhotoShape(private val tear: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val width = size.width
+        val height = size.height
+        val photo = Path().apply {
+            addRoundRect(RoundRect(0f, 0f, width, height, CornerRadius(size.minDimension * 0.16f)))
+        }
+        val kept = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(width, 0f)
+            TornEdge.forEach { (x, y) ->
+                lineTo(width * lerp(1f, x, tear), height * lerp(1f, y, tear))
+            }
+            lineTo(0f, height)
+            close()
+        }
+        return Outline.Generic(Path().apply { op(photo, kept, PathOperation.Intersect) })
+    }
+
+    private companion object {
+        val TornEdge = listOf(
+            1f to 0.66f, 0.88f to 0.73f, 0.91f to 0.80f, 0.76f to 0.84f, 0.79f to 0.92f, 0.66f to 1f,
+        )
+    }
 }
 
 @Composable
 private fun RecallTimelinePhoto(
     @DrawableRes imageRes: Int,
     answer: RecallOption?,
-    active: Boolean,
+    focus: () -> Float,
     modifier: Modifier,
 ) {
     val colors = DayFramesTheme.colors
-    val animated = motionEnabled()
     val cornerFraction = 0.16f
     val torn = answer == RecallOption.NoIdea
-    val shape = if (torn) TornRecallPhotoShape else RoundedCornerShape(percent = 16)
-    val focus by animateFloatAsState(
-        targetValue = if (active) 1f else 0f,
-        animationSpec = if (animated) tween(320, easing = FastOutSlowInEasing) else snap(),
-        label = "RecallPhotoFocus",
+    val tear by animateFloatAsState(
+        targetValue = if (torn) 1f else 0f,
+        animationSpec = OnboardingMotion.state(520),
+        label = "RecallPhotoTear",
     )
+    val shape = if (tear > 0f) TornPhotoShape(tear) else RoundedCornerShape(percent = 16)
     val glow by animateFloatAsState(
         targetValue = if (answer == RecallOption.Clearly) 1f else 0f,
-        animationSpec = if (animated) tween(200) else snap(),
+        animationSpec = OnboardingMotion.state(520),
         label = "RecallPhotoGlow",
     )
     val softBlurRadius = 3.5.dp
     val blurRadius by animateDpAsState(
         targetValue = if (answer == RecallOption.Roughly) softBlurRadius else 0.dp,
-        animationSpec = if (animated) tween(200) else snap(),
+        animationSpec = OnboardingMotion.state(520),
         label = "RecallPhotoBlur",
     )
     val saturation by animateFloatAsState(
         targetValue = if (torn) 0f else 1f,
-        animationSpec = if (animated) tween(200) else snap(),
+        animationSpec = OnboardingMotion.state(520),
         label = "RecallPhotoSaturation",
     )
     val photoFilter = if (saturation < 1f) {
@@ -1372,11 +1350,9 @@ private fun RecallTimelinePhoto(
         modifier = modifier
             .aspectRatio(0.86f)
             .graphicsLayer {
-                if (animated) {
-                    translationY = -8.dp.toPx() * focus
-                    scaleX = 1f + 0.05f * focus
-                    scaleY = scaleX
-                }
+                translationY = -8.dp.toPx() * focus()
+                scaleX = 1f + 0.05f * focus()
+                scaleY = scaleX
             }
             .drawBehind {
                 if (glow > 0f) {
@@ -1415,8 +1391,9 @@ private fun RecallTimelinePhoto(
                 }
             },
     ) {
-        Image(
-            painter = painterResource(imageRes),
+        val photo = LocalOnboardingArt.current?.get(imageRes)
+        if (photo != null) Image(
+            bitmap = photo,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             colorFilter = photoFilter,
@@ -1480,12 +1457,15 @@ private fun RecallSummaryPage(answers: IntArray) {
                 RecallPhotoTimeline(
                     answers = answers,
                     activeStep = null,
-                    modifier = Modifier.widthIn(max = 336.dp).fillMaxWidth(),
+                    modifier = Modifier.reveal(unclipped = true).widthIn(max = 336.dp).fillMaxWidth(),
                 )
             }
             Spacer(Modifier.height(20.dp))
+            val rule = pageOffset(order = 5)
             Spacer(
-                Modifier.size(width = 28.dp, height = 3.dp)
+                Modifier
+                    .graphicsLayer { scaleX = 1f - abs(rule.value) }
+                    .size(width = 28.dp, height = 3.dp)
                     .background(colors.accentAmber, CircleShape),
             )
             Spacer(Modifier.height(16.dp))
@@ -1494,7 +1474,7 @@ private fun RecallSummaryPage(answers: IntArray) {
                 style = typography.displayTitle2.copy(fontSize = 32.sp, lineHeight = 38.sp),
                 color = colors.textPrimary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 380.dp).padding(horizontal = 8.dp),
+                modifier = Modifier.reveal(order = 6, blur = 10.dp).widthIn(max = 380.dp).padding(horizontal = 8.dp),
             )
             Spacer(Modifier.height(12.dp))
             Text(
@@ -1502,63 +1482,7 @@ private fun RecallSummaryPage(answers: IntArray) {
                 style = typography.headline.copy(fontSize = 16.sp, lineHeight = 24.sp),
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 340.dp).padding(horizontal = 12.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun MemoryMilestoneScreen(
-    today: LocalDate,
-    birthday: LocalDate,
-    onBack: () -> Unit,
-    onStart: () -> Unit,
-) {
-    val colors = DayFramesTheme.colors
-    val haptic = LocalHapticFeedback.current
-    val animated = motionEnabled()
-    val backInteraction = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                MemoryMilestonePage(today, birthday)
-            }
-            DaylinePillButton(
-                label = stringResource(R.string.onboarding_start_collecting),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onStart()
-                },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            )
-            Spacer(Modifier.height(24.dp))
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(12.dp)
-                .size(44.dp)
-                .pressScale(backInteraction, enabled = animated)
-                .clip(CircleShape)
-                .background(colors.bgScrim)
-                .clickable(
-                    interactionSource = backInteraction,
-                    indication = ripple(bounded = true),
-                    role = Role.Button,
-                ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onBack()
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_dl_chevron_left),
-                contentDescription = stringResource(R.string.onboarding_back),
-                tint = colors.textPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.reveal(order = 7).widthIn(max = 340.dp).padding(horizontal = 12.dp),
             )
         }
     }
@@ -1569,39 +1493,33 @@ private fun MemoryMilestonePage(today: LocalDate, birthday: LocalDate) {
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
     val configuration = LocalConfiguration.current
-    val animated = motionEnabled()
-    var entered by remember { mutableStateOf(!animated) }
-    LaunchedEffect(Unit) { entered = true }
-
-    val heroScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 1.06f,
-        animationSpec = if (animated) tween(850, easing = FastOutSlowInEasing) else snap(),
-        label = "MemoryCollageSettle",
-    )
-    val messageProgress by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = if (animated) tween(460, delayMillis = 90, easing = FastOutSlowInEasing) else snap(),
-        label = "MemoryMessageEntrance",
-    )
+    val heroOffset = pageOffset(arriveMillis = 1600, departMillis = 260)
+    val hero = LocalOnboardingArt.current?.get(R.drawable.onboarding_memory_moments)
     val daysUntilBirthday = ChronoUnit.DAYS.between(today, birthday.plusYears(80)).toInt()
     val locale = configuration.locales[0]
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(bottom = OnboardingBottomGap + OnboardingActionHeight),
+    ) {
         val heroHeight = (configuration.screenHeightDp.dp * 0.8f).coerceAtMost(maxHeight)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(heroHeight)
+                .graphicsLayer { alpha = 1f - abs(heroOffset.value) }
                 .clipToBounds(),
         ) {
-            Image(
-                painter = painterResource(R.drawable.onboarding_memory_moments),
+            if (hero != null) Image(
+                bitmap = hero,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
                 modifier = Modifier.matchParentSize().graphicsLayer {
-                    scaleX = heroScale
-                    scaleY = heroScale
+                    scaleX = 1f + 0.08f * abs(heroOffset.value)
+                    scaleY = scaleX
                 },
             )
             Box(
@@ -1629,10 +1547,7 @@ private fun MemoryMilestonePage(today: LocalDate, birthday: LocalDate) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = messageProgress
-                        translationY = 14.dp.toPx() * (1f - messageProgress)
-                    }
+                    .reveal(distance = 0.dp)
                     .background(
                         Brush.verticalGradient(
                             listOf(Color.Transparent, colors.bgBase.copy(alpha = 0.75f), colors.bgBase),
@@ -1644,24 +1559,12 @@ private fun MemoryMilestonePage(today: LocalDate, birthday: LocalDate) {
                     text = stringResource(R.string.onboarding_memory_milestone_title),
                     style = typography.displayTitle2.copy(fontSize = 28.sp, lineHeight = 34.sp),
                     color = colors.textPrimary,
+                    modifier = Modifier.reveal(order = 3, blur = 10.dp),
                 )
 
                 if (daysUntilBirthday > 0) {
                     val formatter = remember(locale) { NumberFormat.getIntegerInstance(locale) }
                     val dayCount = remember(daysUntilBirthday, formatter) { formatter.format(daysUntilBirthday) }
-                    val count by animateFloatAsState(
-                        targetValue = if (entered) {
-                            daysUntilBirthday.toFloat()
-                        } else {
-                            daysUntilBirthday.coerceAtMost(1_000).toFloat()
-                        },
-                        animationSpec = if (animated) {
-                            tween(680, delayMillis = 190, easing = FastOutSlowInEasing)
-                        } else {
-                            snap()
-                        },
-                        label = "MemoryMilestoneCount",
-                    )
                     val numberStyle = typography.displayFavorites.copy(
                         fontSize = 48.sp,
                         lineHeight = 52.sp,
@@ -1670,25 +1573,17 @@ private fun MemoryMilestonePage(today: LocalDate, birthday: LocalDate) {
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(
-                        modifier = Modifier.semantics(mergeDescendants = true) {},
+                        modifier = Modifier.reveal(order = 4).semantics(mergeDescendants = true) {},
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box {
-                            // Measure the final count so the label stays in place as the digits change.
-                            Text(
-                                text = dayCount,
-                                style = numberStyle,
-                                color = Color.Transparent,
-                                modifier = Modifier.clearAndSetSemantics {},
-                            )
-                            Text(
-                                text = formatter.format(count.toInt()),
-                                style = numberStyle,
-                                color = colors.accentAmber,
-                                modifier = Modifier.clearAndSetSemantics { contentDescription = dayCount },
-                            )
-                        }
+                        RollingNumber(
+                            text = dayCount,
+                            style = numberStyle,
+                            color = colors.accentAmber,
+                            modifier = Modifier.clearAndSetSemantics { contentDescription = dayCount },
+                            delayMillis = 420,
+                        )
                         Text(
                             text = pluralStringResource(
                                 R.plurals.onboarding_memory_milestone_count_label,
@@ -1706,6 +1601,7 @@ private fun MemoryMilestonePage(today: LocalDate, birthday: LocalDate) {
                     text = stringResource(R.string.onboarding_memory_milestone_body),
                     style = typography.headline.copy(fontSize = 16.sp, lineHeight = 23.sp),
                     color = colors.textSecondary,
+                    modifier = Modifier.reveal(order = 5),
                 )
             }
         }
@@ -1721,24 +1617,33 @@ private fun RecallOptionChip(
     onClick: () -> Unit,
 ) {
     val colors = DayFramesTheme.colors
-    val animated = motionEnabled()
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(16.dp)
     val interaction = remember { MutableInteractionSource() }
     val background by animateColorAsState(
         targetValue = if (selected) colors.accentAmberSoft else colors.bgRaised,
-        animationSpec = if (animated) tween(160) else snap(),
+        animationSpec = OnboardingMotion.state(),
         label = "RecallChipBackground",
     )
     val outline by animateColorAsState(
         targetValue = if (selected) colors.accentAmber else colors.strokeHairline,
-        animationSpec = if (animated) tween(160) else snap(),
+        animationSpec = OnboardingMotion.state(),
         label = "RecallChipOutline",
+    )
+    val emphasis = animateFloatAsState(
+        targetValue = if (selected) 1.14f else 1f,
+        animationSpec = spring(0.7f, 420f),
+        label = "RecallChipEmoji",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) colors.accentAmber else colors.textPrimary,
+        animationSpec = OnboardingMotion.state(),
+        label = "RecallChipText",
     )
     Column(
         modifier = modifier
             .heightIn(min = 74.dp)
-            .pressScale(interaction, pressedScale = 0.97f, enabled = animated && enabled)
+            .softPress(interaction, pressedScale = 0.96f)
             .clip(shape)
             .background(background)
             .border(1.dp, outline, shape)
@@ -1747,7 +1652,7 @@ private fun RecallOptionChip(
                 enabled = enabled,
                 role = Role.RadioButton,
                 interactionSource = interaction,
-                indication = ripple(bounded = true),
+                indication = null,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
@@ -1761,18 +1666,22 @@ private fun RecallOptionChip(
             text = option.emoji,
             fontSize = 20.sp,
             lineHeight = 24.sp,
-            modifier = Modifier.clearAndSetSemantics {},
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = emphasis.value
+                    scaleY = scaleX
+                }
+                .clearAndSetSemantics {},
         )
         Text(
             text = stringResource(option.labelRes),
             style = DayFramesTheme.typography.footnote.copy(fontWeight = FontWeight.SemiBold),
-            color = if (selected) colors.accentAmber else colors.textPrimary,
+            color = textColor,
             textAlign = TextAlign.Center,
         )
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun BirthdayPageContent(
     minYear: Int,
@@ -1784,137 +1693,126 @@ private fun BirthdayPageContent(
     onYearChange: (Int) -> Unit,
     onMonthChange: (Int) -> Unit,
     onDayChange: (Int) -> Unit,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    boundsTransform: BoundsTransform,
 ) {
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
-    val animated = motionEnabled()
 
-    with(sharedTransitionScope) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
+            Box(
                 modifier = Modifier
+                    .reveal(fromScale = 0.9f)
+                    .clip(CircleShape)
+                    .background(Color(0x22FFFFFF))
+                    .border(1.25.dp, Color(0x3DFFFFFF), CircleShape)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "🎉",
+                        fontSize = 24.sp,
+                    )
+                    Text(
+                        text = "🥳",
+                        fontSize = 24.sp,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            val rawTitle = stringResource(R.string.dayline_birthday_title)
+            val styledTitle = remember(rawTitle, colors.accentAmber) {
+                highlightTitleWord(rawTitle, "birthday", colors.accentAmber)
+            }
+            Text(
+                text = styledTitle,
+                style = typography.displayTitle2.copy(
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.reveal(order = 1, blur = 10.dp),
+            )
+
+            Spacer(Modifier.height(28.dp))
+
+            Box(
+                modifier = Modifier
+                    .reveal(order = 2, fromScale = 0.97f)
                     .fillMaxWidth()
-                    .heightIn(min = maxHeight)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = 8.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xFF131315))
+                    .border(1.dp, colors.strokeHairline, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
-                        .morphBounds("heroVisual", animated, sharedTransitionScope, animatedVisibilityScope, boundsTransform)
-                        .clip(CircleShape)
-                        .background(Color(0x22FFFFFF))
-                        .border(1.25.dp, Color(0x3DFFFFFF), CircleShape)
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "🎉",
-                            fontSize = 24.sp,
-                        )
-                        Text(
-                            text = "🥳",
-                            fontSize = 24.sp,
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(20.dp))
-
-                val rawTitle = stringResource(R.string.dayline_birthday_title)
-                val styledTitle = remember(rawTitle, colors.accentAmber) {
-                    highlightTitleWord(rawTitle, "birthday", colors.accentAmber)
-                }
-                Text(
-                    text = styledTitle,
-                    style = typography.displayTitle2.copy(
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.morphBounds("questionTitle", animated, sharedTransitionScope, animatedVisibilityScope, boundsTransform),
+                        .fillMaxWidth()
+                        .height(WheelItemHeight)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF333335)),
                 )
 
-                Spacer(Modifier.height(28.dp))
-
-                Box(
-                    modifier = Modifier
-                        .morphBounds("primaryCard", animated, sharedTransitionScope, animatedVisibilityScope, boundsTransform)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color(0xFF131315))
-                        .border(1.dp, colors.strokeHairline, RoundedCornerShape(24.dp))
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(WheelItemHeight)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF333335)),
+                    SmoothDateWheel(
+                        count = 12,
+                        selectedIndex = month - 1,
+                        label = { idx ->
+                            Month.of(idx + 1).getDisplayName(TextStyle.FULL, Locale.getDefault())
+                        },
+                        accessibilityLabel = "Month",
+                        onSelected = { idx -> onMonthChange(idx + 1) },
+                        modifier = Modifier.weight(1.35f),
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SmoothDateWheel(
-                            count = 12,
-                            selectedIndex = month - 1,
-                            label = { idx ->
-                                Month.of(idx + 1).getDisplayName(TextStyle.FULL, Locale.getDefault())
-                            },
-                            accessibilityLabel = "Month",
-                            onSelected = { idx -> onMonthChange(idx + 1) },
-                            modifier = Modifier.weight(1.35f),
-                        )
-                        SmoothDateWheel(
-                            count = maxDay,
-                            selectedIndex = (day - 1).coerceIn(0, maxDay - 1),
-                            label = { idx -> (idx + 1).toString() },
-                            accessibilityLabel = "Day",
-                            onSelected = { idx -> onDayChange(idx + 1) },
-                            modifier = Modifier.weight(0.65f),
-                        )
-                        SmoothDateWheel(
-                            count = maxYear - minYear + 1,
-                            selectedIndex = (year - minYear).coerceIn(0, maxYear - minYear),
-                            label = { idx -> (minYear + idx).toString() },
-                            accessibilityLabel = "Year",
-                            onSelected = { idx -> onYearChange(minYear + idx) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    SmoothDateWheel(
+                        count = maxDay,
+                        selectedIndex = (day - 1).coerceIn(0, maxDay - 1),
+                        label = { idx -> (idx + 1).toString() },
+                        accessibilityLabel = "Day",
+                        onSelected = { idx -> onDayChange(idx + 1) },
+                        modifier = Modifier.weight(0.65f),
+                    )
+                    SmoothDateWheel(
+                        count = maxYear - minYear + 1,
+                        selectedIndex = (year - minYear).coerceIn(0, maxYear - minYear),
+                        label = { idx -> (minYear + idx).toString() },
+                        accessibilityLabel = "Year",
+                        onSelected = { idx -> onYearChange(minYear + idx) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun AudiencePageContent(
     selected: PhotoAudienceOption?,
     onSelect: (PhotoAudienceOption) -> Unit,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    boundsTransform: BoundsTransform,
 ) {
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
-    val animated = motionEnabled()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -1932,19 +1830,17 @@ private fun AudiencePageContent(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // 2x2 rounded photo collage morphs into the calendar badge on next step
                 Column(
-                    modifier = Modifier.morphBounds("heroVisual", animated, sharedTransitionScope, animatedVisibilityScope, boundsTransform),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CollagePhotoTile(R.drawable.prompt_chai)
-                        CollagePhotoTile(R.drawable.sunday_gig)
+                        CollagePhotoTile(R.drawable.prompt_chai, order = 0)
+                        CollagePhotoTile(R.drawable.sunday_gig, order = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CollagePhotoTile(R.drawable.prompt_flowers)
-                        CollagePhotoTile(R.drawable.park_walk)
+                        CollagePhotoTile(R.drawable.prompt_flowers, order = 2)
+                        CollagePhotoTile(R.drawable.park_walk, order = 3)
                     }
                 }
 
@@ -1964,20 +1860,19 @@ private fun AudiencePageContent(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .morphBounds("questionTitle", animated, sharedTransitionScope, animatedVisibilityScope, boundsTransform),
+                        .reveal(order = 2, blur = 10.dp),
                 )
             }
 
             Spacer(Modifier.height(16.dp))
 
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .morphBounds("primaryCard", animated, sharedTransitionScope, animatedVisibilityScope, boundsTransform),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                PhotoAudienceOption.entries.forEach { option ->
+                PhotoAudienceOption.entries.forEachIndexed { index, option ->
                     AudienceOptionCard(
+                        modifier = Modifier.reveal(order = 3 + index),
                         option = option,
                         selected = option == selected,
                         onClick = { onSelect(option) },
@@ -1988,32 +1883,14 @@ private fun AudiencePageContent(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun Modifier.morphBounds(
-    key: String,
-    animated: Boolean,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    boundsTransform: BoundsTransform,
-): Modifier {
-    if (!animated) return this
-    return with(sharedTransitionScope) {
-        this@morphBounds.sharedBounds(
-            sharedContentState = rememberSharedContentState(key = key),
-            animatedVisibilityScope = animatedVisibilityScope,
-            boundsTransform = boundsTransform,
-        )
-    }
-}
-
-@Composable
-private fun CollagePhotoTile(@DrawableRes imageRes: Int) {
+private fun CollagePhotoTile(@DrawableRes imageRes: Int, order: Int) {
     Image(
         painter = painterResource(imageRes),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier
+            .reveal(order = order, fromScale = 0.88f)
             .size(96.dp)
             .clip(RoundedCornerShape(16.dp)),
     )
@@ -2023,51 +1900,45 @@ private fun CollagePhotoTile(@DrawableRes imageRes: Int) {
 private fun AudienceOptionCard(
     option: PhotoAudienceOption,
     selected: Boolean,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val colors = DayFramesTheme.colors
-    val animated = motionEnabled()
     val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
 
     val containerColor by animateColorAsState(
         targetValue = if (selected) Color(0xFF2B2112) else Color(0xFF141416),
-        animationSpec = if (animated) tween(200) else snap(),
+        animationSpec = OnboardingMotion.state(),
         label = "AudienceCardBg",
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) colors.accentAmber else Color(0xFF232327),
-        animationSpec = if (animated) tween(200) else snap(),
+        animationSpec = OnboardingMotion.state(),
         label = "AudienceCardBorder",
     )
     val badgeColor by animateColorAsState(
         targetValue = if (selected) Color(0xFF423117) else Color(0xFF222226),
-        animationSpec = if (animated) tween(200) else snap(),
+        animationSpec = OnboardingMotion.state(),
         label = "AudienceBadgeBg",
     )
     val iconTint by animateColorAsState(
         targetValue = if (selected) colors.accentAmber else colors.textSecondary,
-        animationSpec = if (animated) tween(200) else snap(),
+        animationSpec = OnboardingMotion.state(),
         label = "AudienceIconTint",
     )
 
-    val checkProgress by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = if (animated) tween(180, easing = FastOutSlowInEasing) else snap(),
-        label = "AudienceCheck",
-    )
-
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .pressScale(interaction, pressedScale = 0.98f, enabled = animated)
+            .softPress(interaction, pressedScale = 0.98f)
             .clip(RoundedCornerShape(18.dp))
             .background(containerColor)
             .border(if (selected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(18.dp))
             .selectable(
                 selected = selected,
                 interactionSource = interaction,
-                indication = ripple(bounded = true),
+                indication = null,
                 role = Role.RadioButton,
             ) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2099,16 +1970,7 @@ private fun AudienceOptionCard(
             color = colors.textPrimary,
             modifier = Modifier.weight(1f),
         )
-        Icon(
-            painter = painterResource(R.drawable.ic_dl_check),
-            contentDescription = null,
-            tint = colors.accentAmber,
-            modifier = Modifier.size(18.dp).graphicsLayer {
-                alpha = checkProgress
-                scaleX = 0.82f + 0.18f * checkProgress
-                scaleY = scaleX
-            },
-        )
+        DrawnCheck(visible = selected, color = colors.accentAmber, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -2122,7 +1984,6 @@ private fun SmoothDateWheel(
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = DayFramesTheme.colors
     val animate = motionEnabled()
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -2186,12 +2047,6 @@ private fun SmoothDateWheel(
             val valueIndex = index - sidePadding
             val isReal = valueIndex in 0 until count
             val isCentered = index == centerSlotIndex
-            val textColor by animateColorAsState(
-                targetValue = if (isCentered) Color.White else Color(0xFFCECED2),
-                animationSpec = if (animate) tween(140) else snap(),
-                label = "WheelItemColor",
-            )
-
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2239,8 +2094,8 @@ private fun SmoothDateWheel(
                         text = label(valueIndex),
                         fontFamily = InterFont,
                         fontSize = 19.sp,
-                        fontWeight = if (isCentered) FontWeight.SemiBold else FontWeight.Normal,
-                        color = textColor,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

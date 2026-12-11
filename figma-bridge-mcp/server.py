@@ -372,6 +372,23 @@ TOOLS = [
         },
     },
     {
+        "name": "figma_create_nodes",
+        "description": "Draw a new design on the current Figma page from a JSON layout spec file. Only adds layers; never edits or deletes existing ones.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "specPath": {
+                    "type": "string",
+                    "description": "Absolute path of the JSON spec, e.g. written by designs/cleanai.py.",
+                },
+                "x": {"type": "number", "description": "Canvas x position (default 0).", "default": 0},
+                "y": {"type": "number", "description": "Canvas y position (default 0).", "default": 0},
+            },
+            "required": ["specPath"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "figma_export_node",
         "description": "Export a Figma node or frame as PNG, SVG, or JPG. Optionally save directly to savePath on disk.",
         "inputSchema": {
@@ -443,6 +460,15 @@ def handle_tool_call(bridge: WebSocketBridge, name: str, args: Dict[str, Any]) -
 
         if name == "figma_set_page":
             res = bridge.call("set_page", {"pageId": args["pageId"]})
+            return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}]}
+
+        if name == "figma_create_nodes":
+            spec = json.loads(Path(args["specPath"]).read_text(encoding="utf-8"))
+            res = bridge.call(
+                "create_nodes",
+                {"spec": spec, "x": args.get("x", 0), "y": args.get("y", 0)},
+                timeout=120.0,
+            )
             return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}]}
 
         if name == "figma_export_node":

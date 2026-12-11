@@ -283,7 +283,6 @@
     <string name="dayline_turn_title">Days fade when nothing marks them.</string>
     <string name="dayline_benefit_one_photo">One photo a day</string>
     <string name="dayline_benefit_private">Private by default</string>
-    <string name="dayline_benefit_on_this_day">On this day, every year</string>
     <string name="dayline_want_to_remember">I want to remember</string>
     <string name="dayline_who_photos_for">Why do you usually take photos?</string>
     <string name="dayline_audience_me">For me</string>
@@ -423,30 +422,13 @@
     <string name="dayline_no_moments_day">No moments on this day.</string>
 
     <!-- Memories (10A, 10B) -->
-    <string name="dayline_on_this_day">On this day</string>
-    <string name="dayline_search_memories">Search captions and places</string>
     <string name="dayline_favorites">Favorites</string>
-    <string name="dayline_pinned_count">%1$d pinned</string>
-    <string name="dayline_clear_all">Clear all</string>
-    <string name="dayline_this_week">THIS WEEK</string>
-    <string name="dayline_recent_highlight">Recent highlight</string>
-    <string name="dayline_favorites_hint">Pin any moment in the viewer to keep it here.</string>
-    <string name="dayline_memories_empty">Your memories and pinned favorites will appear here.</string>
 
     <!-- You (11A, 11B) -->
     <string name="dayline_only_on_phone">Only on this phone</string>
     <string name="dayline_tab_recent">RECENT</string>
     <string name="dayline_tab_moods">MOODS</string>
     <string name="dayline_kept_privately_since">Kept privately since %1$s</string>
-    <!-- Memories (10A, 10B) -->
-    <string name="memories_one_year_ago">One year ago today</string>
-    <string name="memories_two_years_ago">Two years ago today</string>
-    <string name="memories_years_ago">%1$d years ago today</string>
-    <string name="memories_choose_year">Choose year, %1$d selected</string>
-    <string name="memories_filters">Filters</string>
-    <string name="memories_remove_filter">Remove filter %1$s</string>
-    <string name="memories_clear_search">Clear search</string>
-    <string name="memories_no_results">No moments match these filters.</string>
     <!-- You (11A, 11B) -->
     <plurals name="you_places_count">
         <item quantity="one">%d place</item>
@@ -491,6 +473,8 @@
     <string name="onboarding_step_count">Step %1$d of %2$d</string>
     <string name="onboarding_start_collecting">Start collecting</string>
     <string name="onboarding_days_since">Since %1$s</string>
+    <string name="onboarding_days_lived_caption">days you’ve lived</string>
+    <string name="onboarding_days_dot_legend">Every dot is a week of your life</string>
     <string name="onboarding_days_reflection">But wait, do you remember?</string>
     <string name="onboarding_reflect_continue">Remember what?</string>
     <string name="onboarding_recall_heading">Do you remember?</string>

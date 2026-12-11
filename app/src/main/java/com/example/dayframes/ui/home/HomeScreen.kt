@@ -85,7 +85,6 @@ internal fun HomeScreen(
     var sourceSheet by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
-    var memoriesMoodFilter by rememberSaveable { mutableStateOf<String?>(null) }
 
     val actions = rememberMemoryActions(journal)
     val editingPhoto = state.photos.find { it.id == actions.editingId }
@@ -121,7 +120,11 @@ internal fun HomeScreen(
     var tab by rememberSaveable { mutableStateOf(JournalTab.Home) }
     val calendarScroll = rememberLazyListState()
     var calendarDate by rememberSaveable { mutableLongStateOf(day.toEpochDay()) }
-    val activeTab = if (tab == JournalTab.Timeline) JournalTab.Calendar else tab
+    val activeTab = when (tab) {
+        JournalTab.Timeline -> JournalTab.Calendar
+        JournalTab.Board -> JournalTab.Home
+        else -> tab
+    }
 
     BackHandler(
         enabled = editingPhoto == null && !settingsOpen && activeTab != JournalTab.Home &&
@@ -270,7 +273,7 @@ internal fun HomeScreen(
                         label = "HomeTabContent",
                     ) { displayedTab ->
                         when (displayedTab) {
-                            JournalTab.Home -> homeFeedState.SaveableStateProvider("home") {
+                            JournalTab.Home, JournalTab.Board -> homeFeedState.SaveableStateProvider("home") {
                                 DaylineHomeToday(
                                     today = day,
                                     state = state,
@@ -297,15 +300,6 @@ internal fun HomeScreen(
                                 onOpen = { photo -> openMemory(photo, 0.5f) },
                                 onAdd = { sourceSheet = true },
                             )
-                            JournalTab.Board -> MemoriesScreen(
-                                today = day,
-                                photos = state.photos,
-                                initialMoodFilter = memoriesMoodFilter,
-                                onConsumeInitialFilter = { memoriesMoodFilter = null },
-                                modifier = Modifier.fillMaxSize(),
-                                onOpen = openMemory,
-                                onAdd = onCamera,
-                            )
                             JournalTab.Profile -> YouProfileScreen(
                                 today = day,
                                 photos = state.photos,
@@ -320,10 +314,6 @@ internal fun HomeScreen(
                                     OnboardingPreferences.updateSettings(context, updated)
                                 },
                                 onOpenPhoto = openMemory,
-                                onSelectMoodFilter = { mood ->
-                                    memoriesMoodFilter = mood
-                                    tab = JournalTab.Board
-                                },
                             )
                         }
                     }
@@ -478,8 +468,7 @@ internal fun HomeScreen(
 }
 
 private fun tabOrder(tab: JournalTab): Int = when (tab) {
-    JournalTab.Home -> 0
+    JournalTab.Home, JournalTab.Board -> 0
     JournalTab.Calendar, JournalTab.Timeline -> 1
-    JournalTab.Board -> 2
-    JournalTab.Profile -> 3
+    JournalTab.Profile -> 2
 }

@@ -20,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -63,6 +64,7 @@ import com.example.dayframes.ui.home.StreakIncrease
 import com.example.dayframes.ui.home.cameraUri
 import com.example.dayframes.ui.home.motionEnabled
 import com.example.dayframes.ui.home.saveMemoryToGallery
+import com.example.dayframes.ui.onboarding.OnboardingMotion
 import com.example.dayframes.ui.onboarding.OnboardingPreferences
 import com.example.dayframes.ui.onboarding.OnboardingScreen
 import com.example.dayframes.ui.theme.DayFramesTheme
@@ -302,6 +304,14 @@ class MainActivity : ComponentActivity() {
                         if (!animated || targetState == RootScreen.Camera) {
                             (EnterTransition.None togetherWith ExitTransition.None).using(null)
                         } else when {
+                            targetState == RootScreen.Onboarding && initialState != RootScreen.Camera ->
+                                // Onboarding choreographs its own entrance.
+                                fadeIn(tween(360)) togetherWith fadeOut(tween(300))
+                            initialState == RootScreen.Onboarding ->
+                                (fadeIn(tween(560, 140, OnboardingMotion.Arrive)) +
+                                    scaleIn(tween(760, 140, OnboardingMotion.Arrive), initialScale = 0.96f)) togetherWith
+                                    (fadeOut(tween(240, easing = OnboardingMotion.Depart)) +
+                                        scaleOut(tween(420, easing = OnboardingMotion.Depart), targetScale = 1.03f))
                             initialState == RootScreen.Camera &&
                                 (targetState == RootScreen.Journal || targetState == RootScreen.Onboarding) ->
                                 (fadeIn(tween(220)) + scaleIn(tween(240), initialScale = 0.97f)) togetherWith
@@ -410,6 +420,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onReplayOnboarding = {
                                     OnboardingPreferences.resetForReplay(this@MainActivity)
+                                    // Otherwise the replay resumes on the page it ended on.
+                                    pages.removeState("onboarding")
                                     onboardingCompleted = false
                                 },
                                 snackbar = snackbar,

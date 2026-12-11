@@ -178,6 +178,80 @@ async function resolveNodeOrPage(nodeId) {
   return node;
 }
 
+function hexPaint(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [{
+    type: "SOLID",
+    color: { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 },
+  }];
+}
+
+// Builds one spec node (F = frame, T = text, S = svg) inside parent.
+async function buildNode(spec, parent) {
+  let node;
+  if (spec.t === "T") {
+    node = figma.createText();
+    parent.appendChild(node);
+    const fontName = { family: "Inter", style: spec.weight };
+    await figma.loadFontAsync(fontName);
+    node.fontName = fontName;
+    node.fontSize = spec.size;
+    node.lineHeight = { unit: "PIXELS", value: spec.lh };
+    node.fills = hexPaint(spec.color);
+    node.textAlignHorizontal = spec.align;
+    node.characters = spec.s;
+  } else if (spec.t === "S") {
+    node = figma.createNodeFromSvg(spec.svg);
+    parent.appendChild(node);
+    node.name = spec.name;
+  } else if (spec.t === "F") {
+    node = figma.createFrame();
+    parent.appendChild(node);
+    node.name = spec.name;
+    node.fills = spec.fill ? hexPaint(spec.fill) : [];
+    node.clipsContent = !!spec.clip;
+    if (spec.r) node.cornerRadius = spec.r;
+    if (spec.op !== undefined) node.opacity = spec.op;
+    if (spec.stroke) {
+      node.strokes = hexPaint(spec.stroke);
+      node.strokeWeight = spec.sw || 1;
+      node.strokeAlign = "INSIDE";
+    }
+    node.layoutMode = spec.dir === "H" ? "HORIZONTAL" : "VERTICAL";
+    node.itemSpacing = spec.gap;
+    node.paddingTop = spec.p[0];
+    node.paddingRight = spec.p[1];
+    node.paddingBottom = spec.p[2];
+    node.paddingLeft = spec.p[3];
+    node.primaryAxisAlignItems = spec.main;
+    node.counterAxisAlignItems = spec.cross;
+  } else {
+    throw new Error(`Unknown spec node type: ${spec.t}`);
+  }
+
+  // FILL only works for in-flow children of an auto-layout parent.
+  const inAutoLayout = parent.type === "FRAME" && parent.layoutMode !== "NONE";
+  if (spec.abs && inAutoLayout) node.layoutPositioning = "ABSOLUTE";
+  const canFill = inAutoLayout && !spec.abs;
+  if (spec.t === "F") {
+    const w = typeof spec.w === "number" ? spec.w : null;
+    const h = typeof spec.h === "number" ? spec.h : null;
+    // Resize first: resize() turns a FILL or HUG axis into FIXED.
+    if (w !== null || h !== null) node.resize(w !== null ? w : node.width, h !== null ? h : node.height);
+    node.layoutSizingHorizontal = w !== null ? "FIXED" : spec.w === "fill" && canFill ? "FILL" : "HUG";
+    node.layoutSizingVertical = h !== null ? "FIXED" : spec.h === "fill" && canFill ? "FILL" : "HUG";
+  } else if (spec.t === "T" && spec.w === "fill" && canFill) {
+    node.textAutoResize = "HEIGHT";
+    node.layoutSizingHorizontal = "FILL";
+  }
+  if (spec.abs) {
+    node.x = spec.x;
+    node.y = spec.y;
+  }
+  for (const kid of spec.kids || []) await buildNode(kid, node);
+  return node;
+}
+
 async function handleRpc(method, params) {
   switch (method) {
     case "ping": {
@@ -264,6 +338,22 @@ async function handleRpc(method, params) {
           effects: serializeEffects(s.effects),
         })),
       };
+    }
+
+    case "create_nodes": {
+      const before = new Set(figma.currentPage.children.map((n) => n.id));
+      try {
+        const node = await buildNode(params.spec, figma.currentPage);
+        node.x = params.x || 0;
+        node.y = params.y || 0;
+        figma.currentPage.selection = [node];
+        figma.viewport.scrollAndZoomIntoView([node]);
+        return { nodeId: node.id, name: node.name, width: node.width, height: node.height };
+      } catch (err) {
+        // Leave nothing half-built behind.
+        for (const n of figma.currentPage.children) if (!before.has(n.id)) n.remove();
+        throw err;
+      }
     }
 
     case "export_node": {

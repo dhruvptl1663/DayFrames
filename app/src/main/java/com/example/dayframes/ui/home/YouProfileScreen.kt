@@ -96,7 +96,6 @@ internal fun YouProfileScreen(
     onOpenSettings: () -> Unit,
     onRenameProfile: (String) -> Unit,
     onOpenPhoto: (JournalPhoto, Float) -> Unit,
-    onSelectMoodFilter: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -398,7 +397,6 @@ internal fun YouProfileScreen(
                                     summary = summary,
                                     highlightCount = isTop,
                                     modifier = Modifier.weight(1f),
-                                    onClick = { onSelectMoodFilter(summary.mood.name) },
                                 )
                             }
                             if (pair.size == 1) {
@@ -516,12 +514,10 @@ private fun MoodCountPillCard(
     summary: MoodCountSummary,
     highlightCount: Boolean,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
 ) {
     val colors = DayFramesTheme.colors
     val typography = DayFramesTheme.typography
     Surface(
-        onClick = onClick,
         shape = CircleShape,
         color = colors.bgRaised,
         border = BorderStroke(1.dp, colors.strokeHairline),

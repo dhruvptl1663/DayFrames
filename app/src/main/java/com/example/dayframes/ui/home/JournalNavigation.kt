@@ -51,9 +51,9 @@ import com.example.dayframes.ui.theme.DayFramesTheme
 
 internal enum class JournalTab(val label: Int, @DrawableRes val icon: Int) {
     Home(R.string.nav_home, R.drawable.ic_dl_house),
-    Board(R.string.photo_board, R.drawable.ic_dl_memories),
     Profile(R.string.profile, R.drawable.ic_dl_person),
     // Kept so Android can deserialize tabs saved by earlier versions.
+    Board(R.string.photo_board, R.drawable.ic_dl_memories),
     Timeline(R.string.nav_timeline, R.drawable.ic_dl_memories),
     Calendar(R.string.nav_calendar, R.drawable.ic_dl_calendar),
 }
@@ -90,19 +90,21 @@ internal fun JournalNavigation(
                     .fillMaxSize()
                     .padding(horizontal = DayFramesTheme.spacing.space16)
                     .selectableGroup(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NavTabItem(
-                    tab = JournalTab.Home,
-                    selected = active == JournalTab.Home,
-                    onClick = { onSelect(JournalTab.Home) },
-                )
-                NavTabItem(
-                    tab = JournalTab.Calendar,
-                    selected = active == JournalTab.Calendar,
-                    onClick = { onSelect(JournalTab.Calendar) },
-                )
+                // Equal-weight sides keep the add button centered with two tabs left and one right.
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    NavTabItem(
+                        tab = JournalTab.Home,
+                        selected = active == JournalTab.Home,
+                        onClick = { onSelect(JournalTab.Home) },
+                    )
+                    NavTabItem(
+                        tab = JournalTab.Calendar,
+                        selected = active == JournalTab.Calendar,
+                        onClick = { onSelect(JournalTab.Calendar) },
+                    )
+                }
 
                 val fabInteraction = remember { MutableInteractionSource() }
                 val fabScale = rememberPressScale(fabInteraction, pressedScale = 0.90f, enabled = canAdd)
@@ -136,16 +138,13 @@ internal fun JournalNavigation(
                     )
                 }
 
-                NavTabItem(
-                    tab = JournalTab.Board,
-                    selected = active == JournalTab.Board,
-                    onClick = { onSelect(JournalTab.Board) },
-                )
-                NavTabItem(
-                    tab = JournalTab.Profile,
-                    selected = active == JournalTab.Profile,
-                    onClick = { onSelect(JournalTab.Profile) },
-                )
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
+                    NavTabItem(
+                        tab = JournalTab.Profile,
+                        selected = active == JournalTab.Profile,
+                        onClick = { onSelect(JournalTab.Profile) },
+                    )
+                }
             }
         }
     }

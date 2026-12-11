@@ -7,7 +7,6 @@ import java.io.File
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
-import java.util.Locale
 
 class HomeTodayLogicTest {
     private val day = LocalDate.of(2026, 12, 3)
@@ -59,25 +58,13 @@ class HomeTodayLogicTest {
     }
 
     @Test
-    fun memoriesFilteringAndGroupingMatchesCaptionMoodAndPlace() {
+    fun moodCountsTallyEachMood() {
         val photos = listOf(
             moment("p1", 14, 0, date = day, title = "Long lunch", location = "Paris, 11th", mood = "Calm"),
             moment("p2", 23, 2, date = day.minusDays(3), title = "Quiet street", location = "Paris, 11th", mood = "Calm"),
             moment("p3", 10, 30, date = day.minusDays(12), title = "Morning chai", location = "Mumbai", mood = "Happy"),
             moment("p4", 16, 51, date = day.minusYears(2), title = "Cliff walk", location = "Étretat", mood = "Loved"),
         )
-
-        val calmParis = filterMemories(photos, query = "", moodFilter = "Calm", placeFilter = "Paris, 11th")
-        assertEquals(listOf("p1", "p2"), calmParis.map { it.id })
-
-        val chaiQuery = filterMemories(photos, query = "chai", moodFilter = null, placeFilter = null)
-        assertEquals(listOf("p3"), chaiQuery.map { it.id })
-
-        val flashback = selectFlashbackPhoto(photos, today = day, targetYear = 2024)
-        assertEquals("p4", flashback?.id)
-
-        val grouped = groupFilteredMemories(photos, today = day, thisWeekLabel = "THIS WEEK", locale = Locale.US)
-        assertEquals(listOf("THIS WEEK", "NOVEMBER", "DECEMBER 2024"), grouped.map { it.title })
 
         val moodCounts = computeMoodCounts(photos).associate { it.mood to it.count }
         assertEquals(2, moodCounts[MemoryMood.Calm])
